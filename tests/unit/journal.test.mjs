@@ -66,6 +66,26 @@ test('combler un trou garde la suite et les jugements', () => {
   assert.equal(j.verdict(4).class, 'bon');
 });
 
+test('jugement contredit par la suite : à revoir, une seule fois', () => {
+  const j = createJournal();
+  for (const ply of [2, 3, 4, 5, 6, 7]) j.add(entry(ply));
+  const plies = () => j.pending(1).map((p) => [p.from.ply, p.to.ply]);
+  j.setVerdict(2, 3, { class: 'bon', chances: [0.55, 0.5] });
+  // La réponse adverse ne change presque rien, puis elle améliore la position : rien à revoir.
+  j.setVerdict(4, 5, { class: 'bon', chances: [0.45, 0.4] });
+  j.setVerdict(6, 7, { class: 'bon', chances: [0.9, 0.9] });
+  assert.deepEqual(plies(), []);
+  // Après la réponse, il restait bien moins que prévu : le coup 4 était pire que jugé.
+  j.setVerdict(6, 7, { class: 'bon', chances: [0.1, 0.1] });
+  assert.deepEqual(plies(), [[4, 5]]);
+  j.setVerdict(4, 5, { class: 'bon', chances: [0.45, 0.4], checked: true });
+  assert.deepEqual(plies(), [], 'pas de boucle si le second jugement ne change rien');
+  // Coup de théorie ou jugement impossible : pas de chances, pas de comparaison.
+  j.setVerdict(4, 5, { class: 'theorie' });
+  j.setVerdict(6, 7, { failed: true });
+  assert.deepEqual(plies(), []);
+});
+
 test('classement des erreurs', () => {
   const list = [
     { ply: 2, class: 'bon', loss: 0.01 },

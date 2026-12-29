@@ -476,13 +476,19 @@
     };
   }
 
-  /** Range un jugement dans le journal, et la position intermédiaire qu'il a permis de retrouver. */
+  /**
+   * Range un jugement dans le journal, et la position intermédiaire qu'il a permis de retrouver.
+   * Un coup jugé une seconde fois est marqué `checked` ; si le moteur n'a pas pu répondre, le
+   * premier jugement reste.
+   */
   function applyVerdict(journal, from, to, reply) {
     if (reply.ok && to.ply === from.ply + 2) {
       const middle = parseFen(reply.next);
       if (middle) journal.fill(middle);
     }
-    journal.setVerdict(from.ply, to.ply, reply.ok ? reply : { failed: true });
+    const known = journal.verdict(from.ply);
+    const verdict = reply.ok ? reply : known ?? { failed: true };
+    journal.setVerdict(from.ply, to.ply, known ? { ...verdict, checked: true } : verdict);
   }
 
   globalThis.ChessCoachReview = Object.freeze({ createReview, applyVerdict, toRecord, fromRecord, JUDGE_MS });

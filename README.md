@@ -10,7 +10,8 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
   bon coup.
 - **Ouvertures** : nom, idée des deux camps et coups de théorie, dans une section fermée par défaut.
 - **Bilan** : la courbe de tes chances de gain, tous les coups avec leur qualité, et pour chaque faute
-  sa cause, le meilleur coup et pourquoi. Export au format PGN.
+  sa cause, le meilleur coup et pourquoi. Si la suite de la partie contredit un jugement, le coup est
+  rejugé. Export au format PGN.
 - **Exercices** : tes erreurs à rejouer sur le petit échiquier, avant de voir la réponse.
 - **Historique** : tes parties, tes fautes les plus fréquentes et ta progression.
 - **En option** : barre d'évaluation, flèche permanente, thème clair ou sombre, notation française,

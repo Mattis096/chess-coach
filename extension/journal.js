@@ -9,6 +9,9 @@
   const same = (a, b) => key(a) === key(b);
   const key = (fen) => fen.split(' ').slice(0, 3).join(' ');
 
+  /** Écart de chances à partir duquel un jugement est mis en doute : celui d'une imprécision. */
+  const DOUBT = 0.08;
+
   function createJournal() {
     /** ply → { ply, fen, side } */
     let entries = new Map();
@@ -16,6 +19,17 @@
     let verdicts = new Map();
 
     const last = () => Math.max(-1, ...entries.keys());
+
+    /**
+     * La suite de la partie contredit-elle ce jugement ? La réponse adverse ne peut pas faire
+     * baisser les chances que laissait vraiment le coup : si elles sont plus basses au coup
+     * suivant, la recherche n'avait pas vu assez loin. Un coup déjà revu ne l'est pas deux fois.
+     */
+    function contradicted(ply) {
+      const { chances, checked } = verdicts.get(ply);
+      const next = verdicts.get(ply + 2)?.chances;
+      return Boolean(!checked && chances && next) && chances[1] - next[0] >= DOUBT;
+    }
 
     return {
       /**
@@ -55,13 +69,14 @@
         return verdicts.get(ply) ?? null;
       },
       /**
-       * Coups du joueur encore à juger : { from, to }, où `to` suit `from` d'un ou deux
-       * demi-coups. Un trou plus large veut dire qu'on n'a pas vu le coup.
+       * Coups du joueur à juger, ou à revoir parce que la suite contredit leur jugement :
+       * { from, to }, où `to` suit `from` d'un ou deux demi-coups. Un trou plus large veut dire
+       * qu'on n'a pas vu le coup.
        */
       pending(side) {
         const out = [];
         for (const from of [...entries.values()].sort((a, b) => a.ply - b.ply)) {
-          if (from.side !== side || verdicts.has(from.ply)) continue;
+          if (from.side !== side || (verdicts.has(from.ply) && !contradicted(from.ply))) continue;
           const to = entries.get(from.ply + 1) ?? entries.get(from.ply + 2);
           if (to) out.push({ from, to });
         }
