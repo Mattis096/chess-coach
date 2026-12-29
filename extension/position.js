@@ -60,6 +60,30 @@
     return Boolean(a && b) && a.every((piece, i) => piece === b[i]);
   }
 
+  /**
+   * Les pièces affichées sont-elles celles de `board`, à un pion près que le joueur est en train
+   * de promouvoir ? Pendant le choix de la pièce, ce pion a quitté sa case, et la page le montre
+   * ou non sur la dernière rangée. La partie, elle, n'a pas encore changé.
+   */
+  function isPromoting(board, pieces, side) {
+    const [pawn, start, end] = side === 1 ? ['P', 6, 7] : ['p', 1, 0];
+    const rank = (square) => Math.floor(square / 8);
+    const left = [...board];
+    const added = [];
+    for (const { piece, square } of pieces) {
+      if (left[square] === piece) left[square] = null;
+      else added.push({ piece, square });
+    }
+    const missing = left.flatMap((piece, square) => (piece ? [square] : []));
+    const from = missing.find((square) => left[square] === pawn && rank(square) === start);
+    if (from === undefined || added.length > 1) return false;
+    const taken = missing.filter((square) => square !== from);
+    if (added.length === 0) return taken.length === 0;
+    const [{ piece, square }] = added;
+    return piece === pawn && rank(square) === end && Math.abs((square % 8) - (from % 8)) <= 1
+      && taken.every((other) => other === square);
+  }
+
   function placementOf(board) {
     const ranks = [];
     for (let rank = 7; rank >= 0; rank--) {
@@ -148,6 +172,7 @@
     parsePieceClass,
     boardFromPieces,
     sameBoard,
+    isPromoting,
     placementOf,
     guessFen,
     squareCenter,

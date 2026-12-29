@@ -33,6 +33,7 @@
   };
   const THEMES = ['auto', 'clair', 'sombre'];
   const PIECES = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
+  const PROMOTIONS = { q: 'la dame', r: 'la tour', b: 'le fou', n: 'le cavalier' };
   /** Ce que montre chaque indice. Le dernier libellé est celui du bouton quand tout est affiché. */
   const [IDEA, PIECE, MOVE, REASONS] = [1, 2, 3, 4];
   const LABELS = [
@@ -207,6 +208,9 @@
     }
     session.observer = new MutationObserver(() => {
       session.retries = 0;
+      // Un coup vient d'être joué : le conseil d'avant disparaît tout de suite, sans attendre que
+      // l'échiquier se calme. Sinon, il passerait pour un conseil sur la nouvelle position.
+      if (session.current && !stillShown()) setPosition(null);
       track();
       scheduleRefresh();
     });
@@ -221,11 +225,23 @@
     scheduleRefresh();
   }
 
+  /** Une lecture déjà prévue n'est pas repoussée : un échiquier qui bouge sans arrêt la bloquerait. */
   function scheduleRefresh() {
-    if (!session) return;
-    clearTimeout(session.timer);
-    session.timer = setTimeout(refresh, SETTLE_MS);
+    if (!session || session.timer) return;
+    const mine = session;
+    mine.timer = setTimeout(() => {
+      mine.timer = 0;
+      if (session === mine) refresh();
+    }, SETTLE_MS);
   }
+
+  /** L'échiquier affiche-t-il encore la position dont parle le conseil ? */
+  function stillShown() {
+    return matches(session.current.board, readPieces(session.board), session.current.side);
+  }
+
+  const matches = (board, pieces, side) =>
+    Position.sameBoard(board, Position.boardFromPieces(pieces)) || Position.isPromoting(board, pieces, side);
 
   // --- Lecture de la position ---
 
@@ -269,14 +285,15 @@
   async function readPosition() {
     const state = await askPage();
     if (!session?.board || !allowed()) return { problem: '' };
-    const shown = Position.boardFromPieces(readPieces(session.board));
+    const pieces = readPieces(session.board);
+    const shown = Position.boardFromPieces(pieces);
     const side = state?.playingAs;
     const playingAs = side === 1 || side === 2 ? side : null;
 
     if (state?.fen) {
       const parsed = Position.parseFen(state.fen);
       if (!parsed) return { problem: 'Position illisible : aucun conseil.' };
-      if (!Position.sameBoard(parsed.board, shown)) {
+      if (!matches(parsed.board, pieces, parsed.side)) {
         return { problem: 'L’échiquier affiché ne correspond pas à la position lue.', retry: true };
       }
       if (state.turn !== null && state.turn !== parsed.side) {
@@ -286,7 +303,6 @@
       return { position: { ...parsed, uncertain: false }, playingAs };
     }
 
-    if (!shown) return { problem: 'Position illisible : aucun conseil.', retry: true };
     const guessedSide = playingAs ?? (flipped() === null ? null : flipped() ? 2 : 1);
     if (!guessedSide) return { problem: 'Camp inconnu : aucun conseil.' };
 
@@ -303,10 +319,11 @@
         mine.replayed = { moves: text, fen: reply.ok ? reply.fen : null };
       }
       const parsed = Position.parseFen(mine.replayed.fen);
-      if (parsed && Position.sameBoard(parsed.board, shown)) {
+      if (parsed && matches(parsed.board, pieces, parsed.side)) {
         return { position: { ...parsed, uncertain: false }, playingAs: guessedSide };
       }
     }
+    if (!shown) return { problem: 'Position illisible : aucun conseil.', retry: true };
     // Trait inconnu : on suppose que c'est à l'utilisateur, puisqu'il demande un indice.
     const parsed = Position.parseFen(Position.guessFen(shown, guessedSide));
     if (!parsed) return { problem: 'Position illisible : aucun conseil.', retry: true };
@@ -629,6 +646,9 @@
     if (reasons) lines.push({ text: Texts.idea(result), minor: level > IDEA });
     if (level === PIECE) lines.push({ text: `Pièce à jouer : ${piece} en ${from}.` });
     if (level >= MOVE) lines.push({ text: `Coup conseillé : ${result.san}`, strong: true });
+    if (level >= MOVE && result.move[4]) {
+      lines.push({ text: `Promotion : choisis ${PROMOTIONS[result.move[4]]}.`, strong: true });
+    }
     if (level === REASONS) {
       for (const reason of reasons) lines.push({ text: reason.text });
       const theory = opening?.moves.find((t) => t.move === result.move);
@@ -654,7 +674,7 @@
   /** Un mat ou un coup forcé arrêtent aussi la recherche plus tôt, sans que rien ne manque. */
   function effort({ depth, wanted, ms, partial, stopped }) {
     const [seen, goal] = [movesOf(depth), movesOf(wanted)];
-    if (partial) return `Provisoire : ${seen} coups à l’avance sur ${goal}.`;
+    if (partial) return `Provisoire : ${seen} coups à l’avance sur ${goal}. Le conseil peut encore changer.`;
     if (stopped && depth < wanted) return `Arrêté à ${seen} coups à l’avance sur ${goal}.`;
     if (depth < wanted && ms > 0.95 * MAX_ANALYSE_MS) {
       return `Arrêté après ${MAX_ANALYSE_MS / 1000} s : ${seen} coups à l’avance sur ${goal}.`;
@@ -870,10 +890,12 @@
 
   // --- Dessin ---
 
-  function flipped() {
+  /** `known` : seules comptent les pièces à leur place dans cette position, pas un pion en main. */
+  function flipped(known = null) {
     const { board } = session;
     const rect = board.getBoundingClientRect();
-    const pieces = readPieces(board).map(({ square, element }) => {
+    const settled = readPieces(board).filter(({ piece, square }) => !known || known[square] === piece);
+    const pieces = settled.map(({ square, element }) => {
       const r = element.getBoundingClientRect();
       return {
         square,
@@ -909,18 +931,23 @@
 
   /** Redessine la flèche si l'indice, le coup ou le sens de l'échiquier ont changé. */
   function redraw() {
-    const { level, result, panel, drawn } = session;
-    const side = flipped();
+    const { level, result, panel, drawn, current } = session;
+    const side = flipped(current.board);
     if (side === null) {
       // Sens inconnu : une flèche fausse serait pire que pas de flèche.
       if (drawn) panel.clearDrawing();
       session.drawn = null;
       return;
     }
-    const shape = level >= MOVE ? result.move.slice(0, 4) : result.move.slice(0, 2);
+    const draft = Boolean(result.partial);
+    const move = level >= MOVE ? result.move : result.move.slice(0, 2);
+    const shape = `${move}${draft ? ' provisoire' : ''}`;
     if (drawn?.shape === shape && drawn.side === side) return;
     const center = (name) => Position.squareCenter(squareIndex(name), 1, side);
-    panel.draw(center(shape.slice(0, 2)), shape.length > 2 ? center(shape.slice(2)) : null);
+    const piece = move[4] && (current.side === 1 ? move[4].toUpperCase() : move[4]);
+    panel.draw(center(move.slice(0, 2)), move.length > 2 ? center(move.slice(2, 4)) : null, {
+      draft, promotion: piece,
+    });
     session.drawn = { shape, side, rect: null };
   }
 

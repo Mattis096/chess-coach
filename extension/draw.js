@@ -32,11 +32,38 @@
     return node;
   }
 
+  /** Pièce dans un carré de côté `size`, centré sur (x, y). Majuscule : blanche. */
+  function pieceShape(piece, x, y, size) {
+    const white = piece === piece.toUpperCase();
+    return svg('path', {
+      d: SHAPES[piece.toLowerCase()],
+      transform: `translate(${x - size / 2} ${y - size / 2}) scale(${size / 40})`,
+      fill: white ? '#fbfaf6' : '#2b2926', stroke: white ? '#2b2926' : '#e9e4d4',
+      'stroke-width': white ? 1.6 : 1, 'stroke-linejoin': 'round',
+    });
+  }
+
+  /**
+   * Pièce à choisir pour une promotion, à côté de la case d'arrivée : le menu de la page occupe
+   * toute la colonne.
+   */
+  function promotionBadge(from, to, piece, color) {
+    const away = Math.sign(to.x - from.x) || 1;
+    const x = [to.x + 0.85 * away, to.x - 0.85 * away].find((at) => at > 0.3 && at < 7.7);
+    const badge = svg('g', { class: 'promotion' });
+    badge.append(
+      svg('circle', { cx: x, cy: to.y, r: 0.34, fill: '#c9c3b4', stroke: color, 'stroke-width': 0.07 }),
+      pieceShape(piece, x, to.y, 0.56),
+    );
+    return badge;
+  }
+
   /**
    * Flèche entre deux points, en cases. Un saut de cavalier fait un angle : deux cases tout
-   * droit, puis une sur le côté.
+   * droit, puis une sur le côté. `draft` : pointillés, le calcul continue et le coup peut encore
+   * changer. `promotion` : pièce à choisir.
    */
-  function arrow(from, to, color) {
+  function arrow(from, to, color, { draft = false, promotion = null } = {}) {
     const [dx, dy] = [to.x - from.x, to.y - from.y].map((d) => Math.round(Math.abs(d)));
     const knight = dx * dy === 2;
     const corner = dx > dy ? { x: to.x, y: from.y } : { x: from.x, y: to.y };
@@ -54,7 +81,7 @@
     const join = (list) => list.map(({ x, y }) => `${x},${y}`).join(' ');
     const shaft = svg('polyline', {
       points: join(points), fill: 'none', stroke: color, 'stroke-width': 0.17,
-      'stroke-linejoin': 'round',
+      'stroke-linejoin': 'round', ...(draft && { 'stroke-dasharray': '0.2 0.12' }),
     });
     const head = svg('polygon', {
       points: join([
@@ -65,8 +92,11 @@
       fill: color,
     });
     // L'opacité porte sur le groupe : le trait et la pointe ne se superposent pas.
-    const group = svg('g', { class: 'arrow', opacity: 0.85 });
-    group.append(shaft, head);
+    const lines = svg('g', { opacity: draft ? 0.65 : 0.85 });
+    lines.append(shaft, head);
+    const group = svg('g', { class: draft ? 'arrow draft' : 'arrow' });
+    group.append(lines);
+    if (promotion) group.append(promotionBadge(from, to, promotion, color));
     return group;
   }
 
@@ -75,7 +105,7 @@
 
   /**
    * Échiquier dessiné, avec ses coordonnées. `board` : 64 cases (a1 = 0). `arrows` :
-   * { from, to, bad } en numéros de case. `marks` : cases à signaler, numéro → 'choisie' ou
+   * { from, to, bad, promotion } en numéros de case. `marks` : cases à signaler, numéro → 'choisie' ou
    * 'possible'. `cursor` : case encadrée, pour jouer au clavier.
    */
   function miniBoard({ board, flipped, arrows = [], marks = new Map(), cursor = null, label }) {
@@ -102,13 +132,7 @@
       }
       const piece = board[square];
       if (piece) {
-        const white = piece === piece.toUpperCase();
-        root.append(svg('path', {
-          d: SHAPES[piece.toLowerCase()],
-          transform: `translate(${x - 0.5} ${y - 0.5}) scale(0.025)`,
-          fill: white ? '#fbfaf6' : '#2b2926', stroke: white ? '#2b2926' : '#e9e4d4',
-          'stroke-width': white ? 1.6 : 1, 'stroke-linejoin': 'round',
-        }));
+        root.append(pieceShape(piece, x, y, 1));
       }
       if (marks.get(square) === 'possible') {
         root.append(svg('circle', {
@@ -124,7 +148,9 @@
         'stroke-width': 0.08,
       }));
     }
-    for (const { from, to, bad } of arrows) root.append(arrow(center(from), center(to), bad ? BAD : COLOR));
+    for (const { from, to, bad, promotion } of arrows) {
+      root.append(arrow(center(from), center(to), bad ? BAD : COLOR, { promotion }));
+    }
     return root;
   }
 

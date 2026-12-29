@@ -126,7 +126,7 @@ async function arrowSquares(page) {
       const rank = Math.floor(flipped ? row : 8 - row);
       return 'abcdefgh'[file] + (rank + 1);
     };
-    const circle = root.querySelector('circle');
+    const circle = root.querySelector('svg.board > circle');
     if (circle) return { from: under(+circle.getAttribute('cx'), +circle.getAttribute('cy')) };
     const line = root.querySelector('polyline');
     if (!line) return null;
@@ -247,6 +247,63 @@ test('quitter la page pendant le calcul : rien ne s’affiche', async ({ page })
   await expect(host(page)).not.toBeAttached({ timeout: 500 });
   await page.waitForTimeout(3200);
   await expect(host(page)).not.toBeAttached();
+});
+
+test('coup joué pendant le calcul : la flèche d’avant disparaît aussitôt', async ({ page }) => {
+  await open(page, { fen: AFTER_E4, playingAs: 2, flipped: true }, 10);
+  await toggleSettings(page, true);
+  await ui(page, 'input[name=alwaysArrow]').check();
+  await toggleSettings(page, false);
+  // Le conseil arrive avant la fin du calcul : en pointillés, il est annoncé comme provisoire.
+  await expect(page.locator('#chess-coach .arrow.draft')).toBeVisible();
+  await expect(hint(page)).toContainText('Le conseil peut encore changer.');
+
+  // Le joueur n'attend pas, l'ordinateur répond aussitôt, et l'échiquier continue de bouger.
+  const stale = await page.evaluate(async () => {
+    const root = document.querySelector('#chess-coach').shadowRoot;
+    window.fake.set({ fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
+    window.fake.set({ fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2' });
+    let seen = 0;
+    for (let i = 0; i < 8; i++) {
+      await new Promise(requestAnimationFrame);
+      if (root.querySelector('.arrow')) seen++;
+      document.querySelector('.piece').classList.toggle('hover');
+    }
+    window.agitation = setInterval(() => document.querySelector('.piece').classList.toggle('hover'), 40);
+    return seen;
+  });
+  expect(stale).toBe(0);
+  // L'agitation ne bloque pas la lecture. Pour les noirs, c5 est déjà joué : jamais e5 ni e6 d'avant.
+  await expect(hint(page)).toContainText(/Coup conseillé : (d6|Cc6|e6|Cf6|g6|a6)/, { timeout: 3000 });
+  await page.evaluate(() => clearInterval(window.agitation));
+});
+
+test('promotion : la pièce à choisir est dite, et reste affichée pendant le choix', async ({ page }) => {
+  await open(page, { fen: '8/2P5/8/8/6k1/8/8/K7 w - - 0 1' });
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Promotion : choisis la dame.');
+  await expect(page.locator('#chess-coach .promotion')).toBeVisible();
+  await expect.poll(() => arrowSquares(page)).toEqual({ from: 'c7', to: 'c8' });
+  await page.screenshot({ path: path('../captures/promotion.png') });
+  // Menu ouvert : le pion est déjà en c8 à l'écran, mais la partie n'a pas changé.
+  await fake(page, 'desync', '37', '38');
+  await page.waitForTimeout(900);
+  await expect(hint(page)).toContainText('Promotion : choisis la dame.');
+  await expect(page.locator('#chess-coach .promotion')).toBeVisible();
+  // Pièce choisie : le conseil est passé.
+  await fake(page, 'set', { fen: '2Q5/8/8/8/6k1/8/8/K7 b - - 0 1' });
+  await expect(hint(page)).toBeEmpty();
+  await expect(drawing(page)).toBeHidden();
+});
+
+test('sous-promotion : la pièce indiquée n’est pas toujours la dame', async ({ page }) => {
+  // g8=C+ attaque le roi et la dame.
+  await open(page, { fen: '8/4k1P1/7q/8/8/P7/8/K7 w - - 0 1' });
+  await ask(page, 4);
+  await expect(hint(page)).toContainText('Coup conseillé : g8=C+');
+  await expect(hint(page)).toContainText('Promotion : choisis le cavalier.');
+  await expect(hint(page)).toContainText('Promeut le pion en cavalier plutôt qu\'en dame.');
+  await page.screenshot({ path: path('../captures/sous-promotion.png') });
 });
 
 test('position changée pendant le calcul : réponse périmée ignorée', async ({ page }) => {

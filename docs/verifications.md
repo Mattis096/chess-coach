@@ -71,6 +71,8 @@ Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
 |---|---|
 | Panneau ouvert, à ton tour, sans rien demander | Aucun indice, aucune flèche, aucun score. |
 | Indice 3 sur un coup de cavalier | Flèche en L, deux cases d'abord. |
+| Jouer avant la fin du calcul | La flèche disparaît dès que la pièce est posée, sans jamais viser l'ancienne position. |
+| Promotion, menu de choix ouvert | La flèche et la pièce à choisir restent affichées à côté du menu. |
 | Faire défiler, redimensionner, passer en mode théâtre, retourner l'échiquier | La flèche reste calée. |
 | `Alt+Maj+C`, puis `Alt+Maj+I` depuis la page | Panneau ouvert, puis premier indice. |
 | Recharger la page en pleine partie | Les coups déjà joués et leur qualité reviennent. |

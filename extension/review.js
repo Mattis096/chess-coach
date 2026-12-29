@@ -15,8 +15,10 @@
   const SERIES = 10;
 
   const squareIndex = (name) => (Number(name[1]) - 1) * 8 + name.charCodeAt(0) - 97;
+  /** Une promotion se fait toujours sur la dernière rangée : la 8 pour les blancs. */
   const arrowOf = (uci, bad = false) => ({
     from: squareIndex(uci.slice(0, 2)), to: squareIndex(uci.slice(2, 4)), bad,
+    promotion: uci[4] && (uci[3] === '8' ? uci[4].toUpperCase() : uci[4]),
   });
 
   /** Partie à montrer, à partir de ce qui a été enregistré. */

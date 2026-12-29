@@ -37,15 +37,16 @@
     return {
       /**
        * Dessine un repère sur la case de départ, ou la flèche si `to` est fourni.
-       * Coordonnées en cases : le SVG suit la taille de l'échiquier par son viewBox.
+       * Coordonnées en cases : le SVG suit la taille de l'échiquier par son viewBox. `options` :
+       * voir `arrow` dans draw.js.
        */
-      draw(from, to) {
+      draw(from, to, options) {
         board.setAttribute('viewBox', '0 0 8 8');
         const ring = () => svg('circle', {
           cx: from.x, cy: from.y, r: 0.42, fill: 'none', stroke: COLOR,
           'stroke-width': 0.09, opacity: 0.9,
         });
-        board.replaceChildren(to ? arrow(from, to, COLOR) : ring());
+        board.replaceChildren(to ? arrow(from, to, COLOR, options) : ring());
       },
       /** Cale le SVG sur l'échiquier. `rect` nul : masque le dessin. */
       moveBoard(rect) {

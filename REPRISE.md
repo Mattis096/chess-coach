@@ -5,7 +5,7 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (54 tests Rust, 40 Node, 49 dans Chromium, tous verts au moment du commit) :
+Fait et testé (54 tests Rust, 41 Node, 52 dans Chromium, tous verts au moment du commit) :
 
 - moteur avec le réseau `h1`, accepté au SPRT contre l'évaluation classique et contre `inter` ;
 - quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
@@ -23,7 +23,7 @@ En cours, le 29 décembre au soir : **seconde génération** avec le réseau `h1
 | Où | Fichiers | Graine | Fin |
 |---|---|---|---|
 | homelab | `~/chess-coach-donnees/h2-*.bin`, journal `h2.log` | 400 | arrêt automatique à 22 h |
-| PC | `entrainement/donnees/h2pc-*.bin`, journal `h2pc.log` | 500 | en pause vers 9 M : elle faisait ramer les parties |
+| PC | `entrainement/donnees/h2pc-*.bin`, journal `h2pc.log` | 500 | à 60 M de positions, ou avant si le joueur a besoin du PC |
 
 ## Installer sur ce PC
 

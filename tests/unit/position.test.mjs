@@ -61,3 +61,23 @@ test('FEN deviné depuis l’échiquier', () => {
   const endgame = P.parseFen('4k3/8/8/8/8/8/8/4K2R w K - 3 9').board;
   assert.equal(P.guessFen(endgame, 1), '4k3/8/8/8/8/8/8/4K2R w K - 0 1');
 });
+
+test('choix de la pièce de promotion : la position affichée reste la même', () => {
+  // Pion noir en c2, tour blanche en b1 : promotion en c1, ou en prenant en b1.
+  const { board } = P.parseFen('5K2/r7/8/8/1k6/8/2p5/1R4b1 b - - 1 99');
+  const at = (name) => (Number(name[1]) - 1) * 8 + name.charCodeAt(0) - 97;
+  const all = board.flatMap((piece, square) => (piece ? [{ piece, square }] : []));
+  const others = all.filter((p) => p.square !== at('c2'));
+  const add = (piece, name) => [...others, { piece, square: at(name) }];
+  assert.ok(P.isPromoting(board, others, 2), 'pion masqué par le menu');
+  assert.ok(P.isPromoting(board, add('p', 'c1'), 2));
+  assert.ok(P.isPromoting(board, add('p', 'b1'), 2), 'pion posé sur la tour prise');
+  assert.ok(P.isPromoting(board, add('p', 'b1').filter((p) => p.piece !== 'R'), 2));
+
+  assert.ok(!P.isPromoting(board, all, 2), 'rien n’a bougé');
+  assert.ok(!P.isPromoting(board, add('q', 'c1'), 2), 'promotion faite');
+  assert.ok(!P.isPromoting(board, add('p', 'e1'), 2), 'trop loin');
+  assert.ok(!P.isPromoting(board, others, 1), 'pas au joueur adverse');
+  assert.ok(!P.isPromoting(board, add('R', 'c2').filter((p) => p.square !== at('b1')), 2), 'pion pris');
+  assert.ok(!P.isPromoting(board, others.filter((p) => p.piece !== 'b'), 2));
+});
