@@ -184,9 +184,13 @@ Résultats mesurés le 29 décembre 2026 (tc 1+0.01, SPRT nElo [0, 10]) :
 | `inter` | 5,66 M | évaluation classique | +82,89 ± 28,79 | 410 |
 | `h1` | 12,0 M | évaluation classique | +160,17 ± 40,01 | 246 |
 | `h1` | 12,0 M | `inter` | +110,67 ± 33,90 | 318 |
+| `h2` | 85,0 M | `h1` | +249,53 ± 50,02 | 190 |
 
-`h1` est entraîné avec `--lot 16384 --pas 0.002`. `inter` reste dans `entrainement/reseaux/`, comme
-adversaire de référence.
+Le réseau livré est `h2` : les 12,0 M de positions de `h1`, plus 73,0 M jouées par le moteur avec `h1`.
+Un match arrêté tôt par le SPRT surestime souvent l'écart : le gain est démontré, sa taille l'est moins.
+
+`h1` et `h2` sont entraînés avec `--lot 16384 --pas 0.002`. `inter` et `h1` restent dans
+`entrainement/reseaux/`, comme adversaires de référence.
 
 Refaire un réseau :
 

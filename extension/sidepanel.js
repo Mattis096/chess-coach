@@ -169,7 +169,7 @@
    */
   const EFFORT = [
     'instantané', 'instantané', 'instantané', 'instantané', 'instantané', 'instantané',
-    'moins d’une seconde', 'moins d’une seconde', 'environ 1 s', 'environ 3 s',
+    'moins d’une seconde', 'moins d’une seconde', 'environ 1 s', 'environ 2 s',
   ];
 
   function showAhead() {
