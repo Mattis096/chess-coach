@@ -133,8 +133,16 @@ est `engine/reseaux/reseau.nnue`, inclus dans le binaire. Fichier vide : évalua
 L'évaluation classique reste utilisée quand un camp n'a plus que son roi, ou à quatre pièces sans
 pion.
 
-Pas encore de réseau livré. `entrainement/reseaux/inter.nnue`, entraîné sur 5,66 M positions, bat
-l'évaluation classique de 82,89 ± 28,79 Elo (410 parties, tc 1+0.01). La suite est dans `REPRISE.md`.
+Résultats mesurés le 29 décembre 2026 (tc 1+0.01, SPRT nElo [0, 10]) :
+
+| Réseau | Positions | Contre | Elo | Parties |
+|---|---|---|---|---|
+| `inter` | 5,66 M | évaluation classique | +82,89 ± 28,79 | 410 |
+| `h1` | 12,0 M | évaluation classique | +160,17 ± 40,01 | 246 |
+| `h1` | 12,0 M | `inter` | +110,67 ± 33,90 | 318 |
+
+`h1` est entraîné avec `--lot 16384 --pas 0.002`. `inter` reste dans `entrainement/reseaux/`, comme
+adversaire de référence.
 
 Refaire un réseau :
 
