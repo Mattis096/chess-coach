@@ -47,6 +47,7 @@ lit alors les fichiers à travers WSL, qui doit rester démarré. Je n’ai pas 
 
 | Dossier | Rôle |
 |---|---|
+node outils/mesurer-durees.mjs             # durées du curseur dans Chromium, après npm run build
 | `engine/` | Règles, recherche, évaluation, explications, jugement des coups, livre d'ouvertures. Aucune dépendance. |
 | `cli/` | UCI, perft, bench, ouvertures de test. |
 | `wasm/` | Bindings, échanges en JSON. |
