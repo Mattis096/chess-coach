@@ -122,7 +122,7 @@ Résultats mesurés le 29 décembre 2026, contre le même moteur sans la techniq
 | Mobility | +106,31 ± 32,56 | 310 | gardée |
 | Threats | +46,47 ± 20,79 | 692 | gardée |
 | ContinuationHistory | −46,33 ± 23,30 | 596 | désactivée |
-| Iir | −9,45 ± 11,94 | 2 170 | désactivée, à rejouer : 130 pertes au temps |
+| Iir | −1,65 ± 8,12 | 4 000 | désactivée : aucun gain démontré |
 
 Ces écarts ne s'additionnent pas et ne donnent pas un classement.
 
