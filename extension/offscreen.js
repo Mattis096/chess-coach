@@ -4,6 +4,8 @@
 // et en relancer un.
 
 const IDLE_MS = 5 * 60 * 1000;
+/** Sans recherche, donc instantané : jamais annulé, et n'annule rien. */
+const INSTANT = new Set(['opening', 'replay']);
 
 let worker = null;
 let active = null;
@@ -37,8 +39,7 @@ function pump() {
 /** Une nouvelle demande d'un onglet remplace la précédente du même onglet. */
 function cancelTab(tab) {
   const cancelled = { ok: false, cancelled: true, error: 'remplacée par une demande plus récente' };
-  // Rejouer une liste de coups est instantané : jamais annulé, jamais prioritaire.
-  const obsolete = (job) => job?.message.tab === tab && job.message.type !== 'replay';
+  const obsolete = (job) => job?.message.tab === tab && !INSTANT.has(job.message.type);
   for (const job of queue.filter(obsolete)) job.respond(cancelled);
   queue = queue.filter((job) => !obsolete(job));
   if (obsolete(active)) {
@@ -55,7 +56,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.target !== 'offscreen' || sender.id !== chrome.runtime.id || sender.tab) return false;
   clearTimeout(idle);
   idle = setTimeout(() => window.close(), IDLE_MS);
-  if (message.type !== 'replay') cancelTab(message.tab);
+  if (!INSTANT.has(message.type)) cancelTab(message.tab);
   if (message.type === 'cancel') return false;
   queue.push({ message, respond });
   pump();

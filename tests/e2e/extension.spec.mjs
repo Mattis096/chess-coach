@@ -462,8 +462,18 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
   await expect(status(page)).toHaveText('À toi de jouer.');
   await playThrough(page, SCHOLAR.slice(1), 2);
   await reviewButton(page).click();
-  await expect(review(page)).toContainText('3… Cf6 : gaffe', { timeout: 15000 });
-  await expect(review(page)).toContainText('3 coups : 1 gaffe');
+  // Première page : l'ouverture, et qui a quitté la théorie.
+  await expect(review(page)).toContainText('Ouverture : Attaque Parham (C20)', { timeout: 15000 });
+  await expect(review(page)).toContainText('L’ordinateur a quitté la théorie avec 2. Dh5.');
+  await expect(review(page)).toContainText('Le livre propose : Cf3');
+  await expect(review(page)).toContainText('1 / 2');
+  await expect(page.locator('#chess-coach .mini line')).toHaveCount(2);
+  // Page plus haute que la fenêtre : les boutons restent atteignables sans défiler.
+  await expect(page.getByRole('button', { name: 'Retour à la partie' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: path('../captures/bilan-ouverture.png') });
+  await page.getByRole('button', { name: 'Suivante' }).click();
+  await expect(review(page)).toContainText('3… Cf6 : gaffe');
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
   await expect(review(page)).toContainText('Puni par : Dxf7#');
   await expect(review(page)).toContainText(/Mieux : (g6|De7|Df6)/);
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
@@ -482,7 +492,8 @@ test('bilan : retrouve les coups joués avant l’ouverture du panneau', async (
   const moves = [['', 'e4'], ['', 'e5'], ['Q', 'h5'], ['N', 'c6'], ['B', 'c4'], ['N', 'f6'], ['Q', 'xf7#']];
   await fake(page, 'moves', moves.map(node).join(''));
   await reviewButton(page).click();
-  await expect(review(page)).toContainText('3 coups : 1 gaffe', { timeout: 15000 });
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Suivante' }).click();
   await expect(review(page)).toContainText('3… Cf6 : gaffe');
 });
 
@@ -500,4 +511,75 @@ test('alerte et bilan disparaissent hors de la page autorisée', async ({ page }
   await page.waitForTimeout(1500);
   expect((await spy(page)).reads).toBe(reads);
   await expect(host(page)).not.toBeAttached();
+});
+
+// --- Ouvertures ---
+
+const opening = (page) => page.locator('#chess-coach .opening');
+const ITALIAN = [
+  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+  'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+  'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+  'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+  'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
+  'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
+  'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N1P/PPPP1PP1/RNBQK2R b KQkq - 0 4',
+];
+
+test('ouverture : nom, idée, et théorie seulement à mon tour', async ({ page }) => {
+  await open(page);
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await expect(opening(page)).toBeHidden();
+  await playThrough(page, ITALIAN.slice(0, 4), 1);
+  await expect(opening(page)).toContainText('Ouverture du cavalier roi, défense classique C44');
+  // Fermée par défaut : aucun coup n'est montré sans le demander.
+  await expect(opening(page).locator('p').first()).toBeHidden();
+  await opening(page).locator('summary').click();
+  await expect(opening(page).locator('p').first()).toBeVisible();
+  await expect(opening(page).locator('p').first()).toContainText('Blancs :');
+  await expect(opening(page)).toContainText(/Coups de théorie : .*Fc4 \(Partie italienne\)/);
+  await page.screenshot({ path: path('../captures/ouverture.png') });
+
+  await playThrough(page, ITALIAN.slice(4, 5), 1);
+  await expect(opening(page)).toContainText('Partie italienne C50');
+  await expect(opening(page)).not.toContainText('Coups de théorie');
+  await playThrough(page, ITALIAN.slice(5), 1);
+  await expect(opening(page)).toContainText('Tu as quitté la théorie avec 4. h3.');
+  await expect(alert(page)).toBeHidden();
+
+  // Le choix d'ouvrir la section est retenu.
+  await page.reload();
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await fake(page, 'set', { fen: ITALIAN[0] });
+  await expect(opening(page).locator('p').first()).toBeVisible();
+});
+
+test('ouverture : joueur noir, et liste de coups en cours de partie', async ({ page }) => {
+  await page.goto(COMPUTER);
+  const node = (san, figurine = '') =>
+    `<div class="node">${figurine && `<span data-figurine="${figurine}"></span>`}${san}</div>`;
+  await fake(page, 'moves', node('e4') + node('e5') + node('f3', 'N') + node('c6', 'N') + node('a4'));
+  await fake(page, 'set', {
+    fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/P3P3/5N2/1PPP1PPP/RNBQKB1R b KQkq a3 0 3', playingAs: 2, flipped: true,
+  });
+  // Position hors du livre : le nom vient des coups joués avant l'arrivée de l'extension.
+  await expect(opening(page)).toContainText('défense classique C44');
+  await opening(page).locator('summary').click();
+  await expect(opening(page).locator('p').first()).toContainText('Noirs :');
+  await expect(opening(page)).toContainText('L’ordinateur a quitté la théorie avec 3. a4.');
+});
+
+test('indice 3 : signale un coup de théorie', async ({ page }) => {
+  await open(page, { fen: 'rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2', playingAs: 2 });
+  for (const label of ['Indice 1 : la pièce', 'Indice 2 : le coup', 'Indice 3 : pourquoi']) {
+    await expect(button(page)).toHaveText(label, { timeout: 10000 });
+    await button(page).click();
+  }
+  await expect(hint(page)).toContainText('Suite prévue', { timeout: 10000 });
+  const text = await hint(page).innerText();
+  if (text.includes('Coup conseillé : d5')) {
+    expect(text).toContain('C’est un coup de théorie : Caro-Kann, variante normale.');
+  } else {
+    expect(text).not.toContain('théorie');
+  }
 });

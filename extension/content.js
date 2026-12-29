@@ -16,8 +16,10 @@
   /** Temps pour juger un coup déjà joué, en arrière-plan. */
   const JUDGE_MS = 1000;
   const REVIEW_COUNT = 3;
+  /** Coups de théorie affichés au plus : les premiers sont les plus représentés du livre. */
+  const THEORY_COUNT = 5;
   const DEFAULTS = {
-    seconds: 2, alwaysArrow: false, alert: true, collapsed: false, x: null, y: null,
+    seconds: 2, alwaysArrow: false, alert: true, opening: false, collapsed: false, x: null, y: null,
   };
   const PIECES = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
 
@@ -66,6 +68,8 @@
       judging: false,
       /** FEN d'une position finale (mat, pat), apprise en jugeant le dernier coup. */
       finished: null,
+      /** Réponse du livre d'ouvertures pour la position affichée. */
+      opening: null,
       /** Demi-coup dont parle l'alerte affichée. */
       alertPly: null,
       /** `null`, 'analyse' pendant le calcul du bilan, puis 'ouvert'. */
@@ -255,11 +259,15 @@
     session.panel.setScore('');
     stopDrawing();
     if (!position) session.myTurn = false;
+    session.opening = null;
     // Sans position lisible, l'historique reste : ce n'est souvent qu'une animation en cours.
     if (position?.uncertain) {
       session.journal.clear();
       session.panel.setAlert(null);
+      // Sans historique sûr, un nom d'ouverture serait deviné.
+      session.panel.setOpening(null);
     } else if (position) {
+      readOpening();
       const fresh = session.journal.add(position);
       // Coup repris ou nouvelle partie : l'alerte parlait d'un coup qui n'existe plus.
       if (fresh && !session.journal.verdict(session.alertPly)) session.panel.setAlert(null);
@@ -391,7 +399,7 @@
   }
 
   function showHint() {
-    const { result, level, current, panel } = session;
+    const { result, level, current, panel, opening } = session;
     const from = result.move.slice(0, 2);
     const piece = PIECES[current.board[squareIndex(from)]?.toLowerCase()];
     panel.setScore(formatScore(result.score));
@@ -400,7 +408,11 @@
     if (level >= 2) lines.push({ text: `Coup conseillé : ${result.san}` });
     if (level === 3) {
       for (const reason of result.reasons) lines.push({ text: reason.text });
-      if (result.reasons.length === 0) {
+      const theory = opening?.moves.find((t) => t.move === result.move);
+      if (theory) {
+        lines.push({ text: `C’est un coup de théorie${theory.name ? ` : ${theory.name}` : ''}.` });
+      }
+      if (result.reasons.length === 0 && !theory) {
         lines.push({
           text: 'Pas de raison tactique fiable à donner : ce coup sort simplement en tête du calcul.',
         });
@@ -425,6 +437,60 @@
   }
 
   const squareIndex = (name) => (Number(name[1]) - 1) * 8 + name.charCodeAt(0) - 97;
+
+  // --- Ouvertures ---
+
+  /** Demande au livre le nom, l'idée et la théorie de la position affichée. */
+  async function readOpening() {
+    const mine = session;
+    const position = mine.current;
+    // Arrivée en cours de partie : la liste de coups de la page donne le début.
+    if (position.ply > 2 && mine.journal.before(position.ply).length === 0) {
+      await recoverMoves();
+      if (session !== mine || mine.current !== position) return;
+    }
+    const reply = await send({ type: 'opening', fens: [...historyBefore(position.ply), position.fen] });
+    if (!allowed()) return checkUrl();
+    if (session !== mine || mine.current !== position || !reply.ok) return;
+    mine.opening = reply;
+    if (!reply.name) return mine.panel.setOpening(null);
+
+    const lines = ideas(reply);
+    // Comme tout conseil : seulement quand c'est à toi de jouer.
+    if (reply.inBook && reply.moves.length > 0 && position.side === mine.playingAs) {
+      lines.push({ text: `Coups de théorie : ${theoryList(reply.moves, true)}.` });
+    } else if (reply.inBook && reply.moves.length === 0) {
+      lines.push({ minor: true, text: 'Fin de cette ligne dans le livre.' });
+    } else if (reply.exit) {
+      lines.push({ minor: true, text: `${whoLeft(reply.exit)}.` });
+    }
+    mine.panel.setOpening({ name: reply.name, code: reply.code, lines });
+  }
+
+  /** Plan de chaque camp, celui du joueur d'abord. */
+  function ideas({ idea, doubtful }) {
+    const [white, black] = idea.split(/ (?=Noirs : )/);
+    const [own, other] = session.playingAs === 1 ? [white, black] : [black, white];
+    const lines = [{ text: own }, { minor: true, text: other }];
+    if (doubtful) lines.push({ minor: true, text: 'Ouverture douteuse : le livre ne la conseille pas.' });
+    return lines;
+  }
+
+  function theoryList(moves, named) {
+    const shown = moves
+      .slice(0, THEORY_COUNT)
+      .map(({ san, name }) => (named && name ? `${san} (${name})` : san));
+    return shown.join(', ') + (moves.length > THEORY_COUNT ? '…' : '');
+  }
+
+  function whoLeft(exit) {
+    const { side, ply } = Position.parseFen(exit.fen);
+    const move = `${moveNumber(ply)} ${exit.playedSan}`;
+    if (exit.moves.length === 0) return `Le livre s’arrête avant ${move}`;
+    return side === session.playingAs
+      ? `Tu as quitté la théorie avec ${move}`
+      : `L’ordinateur a quitté la théorie avec ${move}`;
+  }
 
   // --- Alerte et bilan : jugement des coups déjà joués ---
 
@@ -546,38 +612,82 @@
     if (agrees) line.forEach((p) => mine.journal.fill(p));
   }
 
-  function showReview() {
+  async function showReview() {
     const mine = session;
-    const verdicts = mine.journal.verdicts(mine.playingAs);
-    const count = (name) => verdicts.filter((v) => v.class === name).length;
-    const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
-    const summary = `${plural(verdicts.length, 'coup')} : ${plural(count('gaffe'), 'gaffe')}, `
-      + `${plural(count('erreur'), 'erreur')}, ${plural(count('imprecision'), 'imprécision')}`;
-    const errors = worst(verdicts, REVIEW_COUNT);
     mine.review = 'ouvert';
+    const verdicts = mine.journal.verdicts(mine.playingAs);
     if (verdicts.length === 0) {
       return mine.panel.setReview({
         summary: 'Rien à juger',
         title: 'Je n’ai pas vu tes coups, et la liste de la page est illisible.',
       });
     }
-    if (errors.length === 0) {
-      return mine.panel.setReview({ summary, title: 'Aucune faute relevée sur ces coups.' });
+    const count = (name) => verdicts.filter((v) => v.class === name).length;
+    const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+    const book = count('theorie') > 0 ? ` (dont ${count('theorie')} de théorie)` : '';
+    const summary = `${plural(verdicts.length, 'coup')}${book} : ${plural(count('gaffe'), 'gaffe')}, `
+      + `${plural(count('erreur'), 'erreur')}, ${plural(count('imprecision'), 'imprécision')}`;
+
+    const fens = mine.journal.before(Infinity).map((old) => old.fen);
+    const opening = await send({ type: 'opening', fens });
+    if (!allowed()) return checkUrl();
+    if (session !== mine || mine.review !== 'ouvert') return;
+
+    /** Chaque page reçoit { summary, step, steps, go }, puis s'affiche. */
+    const pages = [];
+    if (opening.ok && (opening.name || opening.exit)) {
+      pages.push((base) => showOpeningPage(mine, opening, base));
     }
-    const go = (step) => showError(mine, summary, errors, step, go);
+    const errors = worst(verdicts, REVIEW_COUNT);
+    for (const error of errors) pages.push((base) => showError(mine, error, base));
+    if (errors.length === 0) {
+      pages.push((base) => mine.panel.setReview({ ...base, title: 'Aucune faute relevée sur ces coups.' }));
+    }
+    const go = (step) => {
+      mine.shownError = null;
+      pages[step]({ summary, step, steps: pages.length, go });
+    };
     go(0);
+  }
+
+  const arrowOf = (uci, bad = false) => ({
+    from: squareIndex(uci.slice(0, 2)), to: squareIndex(uci.slice(2, 4)), bad,
+  });
+
+  /** Première page du bilan : l'ouverture, et l'endroit où la partie a quitté le livre. */
+  function showOpeningPage(mine, opening, base) {
+    const { name, code, exit } = opening;
+    const plans = name ? ideas(opening) : [];
+    const lines = [];
+    const page = { ...base, title: name ? `Ouverture : ${name} (${code})` : 'Ouverture : hors du livre' };
+    if (!exit) {
+      lines.push({ text: 'Toute la partie est restée dans la théorie.' });
+      return mine.panel.setReview({ ...page, lines: [...lines, ...plans] });
+    }
+    const { board, ply, side } = Position.parseFen(exit.fen);
+    lines.push({ text: `${whoLeft(exit)}.` });
+    if (exit.moves.length > 0) {
+      lines.push({ text: `Le livre propose : ${theoryList(exit.moves, true)}.` });
+      const verdict = mine.journal.verdict(ply);
+      if (side === mine.playingAs && verdict?.class === 'bon') {
+        lines.push({ minor: true, text: `Ton coup reste bon : chances de gain ${chances(verdict)}.` });
+      }
+      Object.assign(page, {
+        board,
+        center: (square) => Position.squareCenter(square, 1, mine.playingAs === 2),
+        arrows: [arrowOf(exit.played, true), arrowOf(exit.moves[0].move)],
+        better: 'théorie',
+      });
+    }
+    mine.panel.setReview({ ...page, lines: [...lines, ...plans] });
   }
 
   const CLASS_NAMES = { gaffe: 'gaffe', erreur: 'erreur', imprecision: 'imprécision' };
 
   /** Une faute du bilan. L'explication du meilleur coup est demandée à l'affichage. */
-  async function showError(mine, summary, errors, step, go) {
-    const v = errors[step];
+  async function showError(mine, v, base) {
     const { board } = Position.parseFen(v.fen);
-    const arrows = [
-      { from: squareIndex(v.played.slice(0, 2)), to: squareIndex(v.played.slice(2, 4)), bad: true },
-      { from: squareIndex(v.best.slice(0, 2)), to: squareIndex(v.best.slice(2, 4)) },
-    ];
+    const arrows = [arrowOf(v.played, true), arrowOf(v.best)];
     const render = () => {
       const lines = [{ text: `Chances de gain : ${chances(v)}` }];
       if (v.reply.length > 0) lines.push({ text: `Puni par : ${v.reply.slice(0, 4).join(' ')}` });
@@ -587,15 +697,12 @@
       if (!v.reasons) lines.push({ minor: true, text: 'Recherche de la raison…' });
       lines.push({ minor: true, text: `Suite : ${v.line.slice(0, 6).join(' ')}` });
       mine.panel.setReview({
-        summary,
+        ...base,
         title: `${moveNumber(v.ply)} ${v.playedSan} : ${CLASS_NAMES[v.class]}`,
         board,
         center: (square) => Position.squareCenter(square, 1, mine.playingAs === 2),
         arrows,
         lines,
-        step,
-        steps: errors.length,
-        go,
       });
     };
     mine.shownError = v;
@@ -686,6 +793,7 @@
     if (raw.seconds >= 0.5 && raw.seconds <= 10) settings.seconds = Number(raw.seconds);
     settings.alwaysArrow = raw.alwaysArrow === true;
     settings.alert = raw.alert !== false;
+    settings.opening = raw.opening === true;
     settings.collapsed = raw.collapsed === true;
     if (Number.isFinite(raw.x) && Number.isFinite(raw.y)) Object.assign(settings, { x: raw.x, y: raw.y });
   }

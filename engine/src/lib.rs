@@ -7,6 +7,7 @@ pub mod game;
 pub mod judge;
 mod magic_numbers;
 pub mod movegen;
+pub mod openings;
 pub mod position;
 pub mod san;
 pub mod search;

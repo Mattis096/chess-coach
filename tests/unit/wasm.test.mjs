@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Engine, initSync, replay, signature } from '../../extension/moteur/moteur.js';
+import { Engine, initSync, opening, replay, signature } from '../../extension/moteur/moteur.js';
 
 const root = new URL('../../', import.meta.url);
 initSync({ module: readFileSync(new URL('extension/moteur/moteur_bg.wasm', root)) });
@@ -79,4 +79,28 @@ test('jugement d’un coup joué', () => {
   assert.deepEqual([two.played, two.class, two.fin], ['g8f6', 'gaffe', 'mat']);
   assert.equal(two.next.split(' ')[0], middle.split(' ')[0]);
   assert.equal(JSON.parse(engine.judge(mated, before, '', 100)).ok, false);
+});
+
+test('livre d’ouvertures', () => {
+  const after = (moves) => JSON.parse(opening(JSON.parse(replay(moves)).fens.join('\n')));
+  const italian = after('e4 e5 Nf3 Nc6 Bc4');
+  assert.deepEqual([italian.name, italian.code, italian.inBook, italian.exit], ['Partie italienne', 'C50', true, null]);
+  assert.ok(italian.moves.some((m) => m.san === 'Fc5' && m.name === 'Giuoco Piano' && m.move === 'f8c5'));
+  assert.match(italian.idea, /^Blancs : .* Noirs : /);
+
+  const left = after('e4 e5 Nf3 Nc6 Bc4 Bc5 a4 h6');
+  assert.deepEqual([left.name, left.inBook, left.moves], ['Giuoco Piano', false, []]);
+  assert.equal(left.exit.playedSan, 'a4');
+  assert.ok(left.exit.moves.some((m) => m.san === 'c3'));
+
+  // Rien d'inventé sans position connue.
+  const none = JSON.parse(opening('n’importe quoi'));
+  assert.deepEqual([none.ok, none.name, none.inBook, none.moves, none.exit], [true, null, false, [], null]);
+});
+
+test('un coup de théorie n’est jamais une faute', () => {
+  const [start, afterE4] = JSON.parse(replay('e4')).fens;
+  const v = JSON.parse(new Engine(1).judge(start, afterE4, '', 1000));
+  assert.deepEqual([v.class, v.loss, v.playedSan], ['theorie', 0, 'e4']);
+  assert.equal(v.next, afterE4);
 });

@@ -6,7 +6,9 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
 - **Indices** : la pièce, puis le coup, puis la raison.
 - **Alerte gaffe** : après ton coup, s'il coûte cher, avec la réponse à craindre. Elle ne donne pas le
   bon coup.
-- **Bilan** : tes trois plus grosses erreurs, le meilleur coup et pourquoi, sur un petit échiquier.
+- **Ouvertures** : nom, idée des deux camps et coups de théorie, dans une section fermée par défaut.
+- **Bilan** : l'ouverture et l'endroit où la partie a quitté la théorie, puis tes trois plus grosses
+  erreurs, le meilleur coup et pourquoi, sur un petit échiquier.
 
 Elle ne s'active que sur `https://www.chess.com/play/computer`. Ailleurs, elle compare l'URL et ne
 fait rien d'autre. Elle ne joue jamais de coup et n'envoie aucune requête réseau.
@@ -40,7 +42,7 @@ lit alors les fichiers à travers WSL, qui doit rester démarré. Je n’ai pas 
 
 | Dossier | Rôle |
 |---|---|
-| `engine/` | Règles, recherche, évaluation, explications, jugement des coups. Aucune dépendance. |
+| `engine/` | Règles, recherche, évaluation, explications, jugement des coups, livre d'ouvertures. Aucune dépendance. |
 | `cli/` | UCI, perft, bench, ouvertures de test. |
 | `wasm/` | Bindings, échanges en JSON. |
 | `entrainement/` | Parties contre soi-même et entraînement du réseau, sur processeur. |
@@ -64,6 +66,28 @@ de plus. La courbe score → chances vient des résultats du moteur contre lui-m
 | 8 à 15 | imprécision | non, sauf mat manqué |
 
 Un indice demandé passe toujours avant un jugement, qui reprend ensuite.
+
+## Le livre d'ouvertures
+
+`engine/livre/ouvertures.txt` : 210 ouvertures écrites à la main, une par ligne.
+
+```
+code | nom | coups jusqu'au nom / suite ; autre suite | idée
+```
+
+Un `?` après le code marque une ouverture douteuse : elle est nommée, jamais conseillée. Une idée vide
+reprend celle de l'ouverture parente. La reconnaissance se fait par position, donc une transposition
+retrouve son nom. Un coup du livre n'est jamais compté comme une faute.
+
+Après une modification :
+
+```bash
+cargo test -p engine --test openings                # coups légaux, format, noms
+cargo test -p engine --test openings -- --ignored   # le moteur relit chaque coup, 2 minutes
+```
+
+Les codes ont été comparés à la liste publique `lichess-org/chess-openings` (CC0). Les noms, idées et
+suites n'en viennent pas.
 
 ## Mesurer un changement de force
 

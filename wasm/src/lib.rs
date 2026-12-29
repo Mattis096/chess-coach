@@ -2,6 +2,7 @@
 
 use engine::explain::explain;
 use engine::judge::{judge, path, win_chance};
+use engine::openings::{Theory, book};
 use engine::san::{Language, line_to_san, parse_san, to_san};
 use engine::search::mate_in;
 use engine::{Color, Evaluation, Game, Limits, Move, Position, Searcher, legal_moves};
@@ -99,6 +100,16 @@ impl Engine {
         let Some(moves) = path(&game.pos, &target) else {
             return error("aucun coup ne relie ces positions");
         };
+        if book().is_theory(&game.pos, moves[0]) {
+            // Un coup du livre n'est pas une faute, même si une recherche courte le boude.
+            return format!(
+                "{{\"ok\":true,\"class\":\"theorie\",\"loss\":0,\"played\":{},\"playedSan\":{},\"next\":{},\"fin\":{}}}",
+                quote(&moves[0].to_string()),
+                quote(&to_san(&game.pos, moves[0], Language::French)),
+                quote(&game.pos.make(moves[0]).to_fen()),
+                fin(&target),
+            );
+        }
         let Some(v) = judge(&mut self.searcher, &game, moves[0], budget(ms)) else {
             return error("coup illégal");
         };
@@ -158,6 +169,52 @@ pub fn replay(moves: &str) -> String {
         }
     }
     format!("{{\"ok\":true,\"fen\":{},\"fens\":{}}}", quote(&pos.to_fen()), list(&fens))
+}
+
+/// Ouverture jouée : nom, idée, coups de théorie, et moment où la partie a quitté le livre.
+/// `fens` : positions connues de la partie, une par ligne, l'actuelle en dernier.
+#[wasm_bindgen]
+pub fn opening(fens: &str) -> String {
+    let seen: Vec<Position> =
+        fens.lines().take(1000).filter_map(|l| Position::from_fen(l).ok()).collect();
+    let report = book().report(&seen);
+    let theory = |pos: &Position, moves: &[Theory]| {
+        let items = moves.iter().map(|t| {
+            format!(
+                "{{\"move\":{},\"san\":{},\"name\":{}}}",
+                quote(&t.mv.to_string()),
+                quote(&to_san(pos, t.mv, Language::French)),
+                t.name.map_or("null".into(), quote)
+            )
+        });
+        format!("[{}]", items.collect::<Vec<_>>().join(","))
+    };
+    let named = report.opening.map_or(
+        "\"name\":null,\"code\":null,\"idea\":null,\"doubtful\":false".into(),
+        |o| {
+            format!(
+                "\"name\":{},\"code\":{},\"idea\":{},\"doubtful\":{}",
+                quote(&o.name),
+                quote(&o.code),
+                quote(&o.idea),
+                o.doubtful
+            )
+        },
+    );
+    let exit = report.exit.map_or("null".into(), |e| {
+        format!(
+            "{{\"fen\":{},\"played\":{},\"playedSan\":{},\"moves\":{}}}",
+            quote(&e.before.to_fen()),
+            quote(&e.played.to_string()),
+            quote(&to_san(&e.before, e.played, Language::French)),
+            theory(&e.before, &e.theory)
+        )
+    });
+    let moves = seen.last().map_or("[]".into(), |pos| theory(pos, &report.moves));
+    format!(
+        "{{\"ok\":true,{named},\"inBook\":{},\"moves\":{moves},\"exit\":{exit}}}",
+        report.in_book
+    )
 }
 
 /// Temps de réflexion borné. `NaN` traverse `clamp` et rendrait la recherche infinie.

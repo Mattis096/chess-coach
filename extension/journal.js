@@ -81,10 +81,12 @@
     };
   }
 
-  /** Les plus grosses fautes d'abord. Les bons coups n'en font pas partie. */
+  const FAULTS = new Set(['imprecision', 'erreur', 'gaffe']);
+
+  /** Les plus grosses fautes d'abord. */
   function worst(verdicts, count) {
     return verdicts
-      .filter((v) => v.class !== 'bon')
+      .filter((v) => FAULTS.has(v.class))
       .sort((a, b) => b.loss - a.loss || a.ply - b.ply)
       .slice(0, count);
   }

@@ -48,6 +48,12 @@
     .next:hover:not(:disabled) { background: #f3a549; }
     .next:disabled { background: #3a3733; color: #97938d; cursor: default; }
     button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .opening { border: 1px solid #45413c; border-radius: 6px; }
+    .opening summary { padding: 7px 10px; cursor: pointer; font-weight: 600; }
+    .opening summary span { color: #b9b6b1; font-weight: 400; }
+    .opening div { display: grid; gap: 6px; padding: 0 10px 9px; }
+    .opening p { margin: 0; }
+    .opening .minor { color: #b9b6b1; font-size: 12px; }
     .alert { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 6px 9px 10px;
       background: #4a2420; border-radius: 6px; }
     .alert[hidden], [hidden] { display: none !important; }
@@ -58,7 +64,7 @@
     .second { padding: 7px 12px; border: 1px solid #57534d; }
     .second:hover:not(:disabled) { background: #3a3733; }
     .second:disabled { color: #97938d; cursor: default; }
-    .review { display: grid; gap: 10px; padding: 0 12px 12px; max-height: calc(100vh - 90px);
+    .review { display: grid; gap: 10px; padding: 0 12px; max-height: calc(100vh - 90px);
       overflow-y: auto; }
     .review p { margin: 0; }
     .review .minor { color: #b9b6b1; font-size: 12px; }
@@ -67,7 +73,10 @@
     .legend { display: flex; gap: 14px; font-size: 12px; color: #b9b6b1; }
     .legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px;
       margin-right: 6px; vertical-align: middle; }
-    .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    /* Toujours visible, même si la page du bilan défile. */
+    .foot { display: grid; gap: 8px; position: sticky; bottom: 0;
+      padding: 8px 0 12px; background: #262421; }
+    .steps { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
     label { display: flex; align-items: center; gap: 8px; }
     label span { flex: 1; }
     input { accent-color: ${COLOR}; margin: 0; }
@@ -136,7 +145,7 @@
   }
 
   /**
-   * `settings` : { seconds, alwaysArrow, alert, collapsed, x, y }.
+   * `settings` : { seconds, alwaysArrow, alert, opening, collapsed, x, y }.
    * `on` : { hint(), review(), closeReview(), settings(changes) }.
    */
   function createPanel(settings, on) {
@@ -188,8 +197,19 @@
     bilan.type = 'button';
     bilan.addEventListener('click', () => on.review());
 
+    // Fermé par défaut : seul le nom se lit, les coups de théorie se demandent.
+    const opening = el('details', 'opening');
+    opening.hidden = true;
+    opening.open = settings.opening;
+    const openingName = el('summary');
+    const openingBody = el('div');
+    opening.append(openingName, openingBody);
+    opening.addEventListener('toggle', () => {
+      if (opening.open !== settings.opening) on.settings({ opening: opening.open });
+    });
+
     body.append(
-      alert, status, hint, next, bilan, time,
+      alert, status, hint, next, opening, bilan, time,
       checkbox('alert', 'Alerte gaffe'),
       checkbox('alwaysArrow', 'Toujours afficher la flèche'),
     );
@@ -298,13 +318,23 @@
         close.addEventListener('click', () => { alert.hidden = true; });
         alert.replaceChildren(el('strong', '', title), close, ...lines.map((l) => el('p', '', l)));
       },
+      /** `info` : { name, code, lines }. Nul : aucune ouverture reconnue. */
+      setOpening(info) {
+        opening.hidden = !info;
+        if (!info) return;
+        openingName.replaceChildren(`${info.name} `, el('span', '', info.code ?? ''));
+        openingBody.replaceChildren(
+          ...info.lines.map((l) => el('p', l.minor ? 'minor' : '', l.text)),
+        );
+      },
       setReviewButton(text, enabled) {
         bilan.textContent = text;
         bilan.disabled = !enabled;
       },
       /**
        * Remplace le corps du panneau par une page du bilan. `page` nul : retour au jeu.
-       * `page` : { summary, title?, lines?, board?, center?, arrows?, step?, steps?, go? }.
+       * `page` : { summary, title?, lines?, board?, center?, arrows?, better?, step?, steps?, go? }.
+       * `better` : légende de la flèche orange, « meilleur » par défaut.
        */
       setReview(page) {
         body.hidden = Boolean(page);
@@ -315,7 +345,7 @@
         if (page.board) {
           parts.push(miniBoard(page.board, page.center, page.arrows, page.title));
           const legend = el('div', 'legend');
-          for (const [text, color] of [['joué', BAD], ['meilleur', COLOR]]) {
+          for (const [text, color] of [['joué', BAD], [page.better ?? 'meilleur', COLOR]]) {
             const item = el('span');
             const line = el('i');
             line.style.background = color;
@@ -325,6 +355,7 @@
           parts.push(legend);
         }
         for (const l of page.lines ?? []) parts.push(el('p', l.minor ? 'minor' : '', l.text));
+        const foot = el('div', 'foot');
         if (page.steps > 1) {
           const steps = el('div', 'steps');
           for (const [text, move] of [['Précédente', -1], ['Suivante', 1]]) {
@@ -334,13 +365,15 @@
             step.addEventListener('click', () => page.go(page.step + move));
             steps.append(step);
           }
-          parts.push(steps);
+          steps.firstChild.after(el('span', 'minor', `${page.step + 1} / ${page.steps}`));
+          foot.append(steps);
         }
         const close = el('button', 'next', 'Retour à la partie');
         close.type = 'button';
         close.addEventListener('click', () => on.closeReview());
-        parts.push(close);
-        review.replaceChildren(...parts);
+        foot.append(close);
+        review.replaceChildren(...parts, foot);
+        review.scrollTop = 0;
       },
       /** Cale le SVG sur l'échiquier. `rect` nul : masque le dessin. */
       moveBoard(rect) {

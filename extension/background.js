@@ -3,7 +3,7 @@ import './whitelist.js';
 
 const { isAllowed } = globalThis.ChessCoachWhitelist;
 const OFFSCREEN = 'offscreen.html';
-const TYPES = new Set(['analyse', 'explain', 'judge', 'replay']);
+const TYPES = new Set(['analyse', 'explain', 'judge', 'opening', 'replay']);
 
 /** Seulement pour ne pas créer deux documents à la fois ; sans importance s'il est perdu. */
 let creating = null;
