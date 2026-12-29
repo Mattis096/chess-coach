@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use engine::judge::{Class, Verdict, judge, path, win_chance};
+use engine::judge::{Class, Theme, Verdict, judge, path, win_chance};
 use engine::{Evaluation, Game, Position, Searcher, legal_moves};
 
 fn now_ms() -> f64 {
@@ -28,6 +28,27 @@ fn gaffes_reconnues() {
     let v = verdict("r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3", "h5h7");
     assert_eq!(v.class, Class::Blunder, "{v:?}");
     assert_eq!(v.reply_line[0].to_string(), "h8h7");
+}
+
+#[test]
+fn causes_des_fautes() {
+    for (fen, uci, theme) in [
+        // Mat du berger laissé possible.
+        (
+            "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+            "g8f6",
+            Theme::MateAllowed,
+        ),
+        ("6k1/5ppp/8/8/8/8/8/K2R3R w - - 0 1", "h1g1", Theme::MateMissed),
+        // La dame est prise aussitôt.
+        ("r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3", "h5h7", Theme::Hanging),
+        // Fourchette ratée : Cxc7+ gagnait la tour. Rien n'est perdu pour autant.
+        ("r3k2r/ppp2ppp/8/1N6/8/8/PPP2PPP/R3K2R w KQkq - 0 1", "a2a3", Theme::GainMissed),
+    ] {
+        let v = verdict(fen, uci);
+        assert_eq!(v.theme, Some(theme), "{uci} dans {fen} : {v:?}");
+    }
+    assert_eq!(verdict(engine::START_FEN, "e2e4").theme, None);
 }
 
 #[test]

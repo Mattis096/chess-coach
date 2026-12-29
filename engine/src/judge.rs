@@ -4,10 +4,12 @@
 //! centipions : perdre un pion ne pèse pas pareil à égalité et avec une dame de plus.
 
 use crate::eval::Evaluator;
+use crate::explain::gain_along;
 use crate::game::Game;
 use crate::movegen::legal_moves;
 use crate::position::Position;
 use crate::search::{Limits, MATE, Searcher, mate_in};
+use crate::see::see;
 use crate::types::Move;
 
 /// Centipions par unité de la courbe logistique, ajustés sur les parties du moteur contre
@@ -28,7 +30,7 @@ pub enum Class {
 }
 
 impl Class {
-    fn of(loss: f64) -> Class {
+    pub fn of(loss: f64) -> Class {
         match loss {
             l if l >= 0.25 => Class::Blunder,
             l if l >= 0.15 => Class::Mistake,
@@ -48,6 +50,68 @@ impl Class {
     }
 }
 
+/// Ce qui a coûté cher, lu dans les variantes calculées : sert aux statistiques de fautes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Theme {
+    /// Le coup joué laisse un mat à l'adversaire.
+    MateAllowed,
+    MateMissed,
+    /// La meilleure réponse prend du matériel tout de suite.
+    Hanging,
+    /// La suite calculée perd du matériel, plusieurs coups plus loin.
+    Tactic,
+    /// Le meilleur coup gagnait du matériel.
+    GainMissed,
+    /// Rien de matériel dans les variantes.
+    Positional,
+}
+
+impl Theme {
+    /// Identifiant stable, pour l'interface.
+    pub fn code(self) -> &'static str {
+        match self {
+            Theme::MateAllowed => "mat-permis",
+            Theme::MateMissed => "mat-manque",
+            Theme::Hanging => "en-prise",
+            Theme::Tactic => "tactique",
+            Theme::GainMissed => "gain-manque",
+            Theme::Positional => "position",
+        }
+    }
+}
+
+/// Un pion ou plus, en centipions.
+const MATERIAL: i32 = 90;
+
+/// `next` : position après le coup joué.
+fn theme(pos: &Position, next: &Position, v: &Verdict) -> Theme {
+    let mated = |score| mate_in(score).is_some_and(|n| n <= 0);
+    if mated(v.after) && !mated(v.before) {
+        return Theme::MateAllowed;
+    }
+    if v.missed_mate.is_some() {
+        return Theme::MateMissed;
+    }
+    if let Some(&reply) = v.reply_line.first()
+        && reply.is_capture()
+        && see(next, reply) >= MATERIAL
+    {
+        return Theme::Hanging;
+    }
+    if settled_gain(next, &v.reply_line) >= MATERIAL {
+        return Theme::Tactic;
+    }
+    if settled_gain(pos, &v.best_line) >= MATERIAL { Theme::GainMissed } else { Theme::Positional }
+}
+
+/// Gain de la variante, échanges terminés : elle peut s'arrêter juste avant une reprise.
+fn settled_gain(pos: &Position, line: &[Move]) -> i32 {
+    let end = line.iter().fold(*pos, |at, &mv| at.make(mv));
+    let captures = legal_moves(&end).iter().filter(|m| m.is_capture()).map(|&m| see(&end, m)).max();
+    let pending = captures.unwrap_or(0).max(0);
+    gain_along(pos, line) + if end.side() == pos.side() { pending } else { -pending }
+}
+
 #[derive(Clone, Debug)]
 pub struct Verdict {
     pub class: Class,
@@ -62,6 +126,8 @@ pub struct Verdict {
     pub after: i32,
     /// Un mat forcé était disponible et ne l'est plus.
     pub missed_mate: Option<i32>,
+    /// Absent pour un bon coup.
+    pub theme: Option<Theme>,
     pub depth: i32,
 }
 
@@ -129,7 +195,7 @@ pub fn judge<E: Evaluator>(
     if missed_mate.is_some() {
         class = class.max(Class::Inaccuracy);
     }
-    Some(Verdict {
+    let mut verdict = Verdict {
         class,
         loss,
         best: best.pv[0],
@@ -138,6 +204,11 @@ pub fn judge<E: Evaluator>(
         before,
         after,
         missed_mate,
+        theme: None,
         depth: best.depth,
-    })
+    };
+    if class != Class::Good {
+        verdict.theme = Some(theme(&game.pos, &next.pos, &verdict));
+    }
+    Some(verdict)
 }

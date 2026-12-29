@@ -108,6 +108,10 @@ outils/sprt.py Lmr        # une technique, le reste étant actif
 Une nouvelle technique se branche avec un interrupteur dans `Features` (recherche) ou `Terms`
 (évaluation), puis son nom dans `toggles` (`cli/src/uci.rs`) et `CHAIN` (`outils/sprt.py`).
 
+Chaque faute reçoit une cause, lue dans les variantes calculées et jamais devinée : mat laissé, mat
+manqué, pièce en prise, tactique subie, gain manqué, ou perte de position faute de mieux. L'historique
+compte ces causes.
+
 Résultats mesurés le 29 décembre 2026, contre le même moteur sans la technique (tc 1+0.01, SPRT nElo
 [0, 10]) :
 

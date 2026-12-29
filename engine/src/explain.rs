@@ -101,7 +101,8 @@ fn material(pos: &Position, color: Color) -> i32 {
         .sum()
 }
 
-fn gain_along(pos: &Position, line: &[Move]) -> i32 {
+/// Matériel gagné par le camp au trait à la fin d'une variante, en centipions.
+pub(crate) fn gain_along(pos: &Position, line: &[Move]) -> i32 {
     let us = pos.side();
     let mut last = *pos;
     for &mv in line {
