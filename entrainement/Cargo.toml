@@ -1,0 +1,9 @@
+[package]
+name = "entrainement"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Parties du moteur contre lui-même, puis entraînement du réseau NNUE sur processeur."
+
+[dependencies]
+engine = { path = "../engine" }

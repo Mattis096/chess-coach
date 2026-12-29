@@ -1,0 +1,261 @@
+//! Bindings WebAssembly. Échanges en JSON : des chaînes simples, faciles à valider côté page.
+
+use engine::explain::explain;
+use engine::judge::{judge, path, win_chance};
+use engine::san::{Language, line_to_san, parse_san, to_san};
+use engine::search::mate_in;
+use engine::{Color, Evaluation, Game, Limits, Move, Position, Searcher, legal_moves};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn performance_now() -> f64;
+}
+
+fn clock() -> f64 {
+    performance_now()
+}
+
+const MIN_MS: f64 = 50.0;
+const MAX_MS: f64 = 30_000.0;
+
+#[wasm_bindgen]
+pub struct Engine {
+    searcher: Searcher<Evaluation>,
+}
+
+#[wasm_bindgen]
+impl Engine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(hash_mb: usize) -> Engine {
+        Engine { searcher: Searcher::new(Evaluation::new(), hash_mb.clamp(1, 256), clock) }
+    }
+
+    /// Meilleur coup. `history` : FEN déjà vus dans la partie, un par ligne (répétitions).
+    pub fn analyse(&mut self, fen: &str, history: &str, ms: f64) -> String {
+        let game = match read_game(fen, history) {
+            Ok(g) => g,
+            Err(e) => return error(&e),
+        };
+        if legal_moves(&game.pos).is_empty() {
+            return format!("{{\"ok\":true,\"fin\":{}}}", fin(&game.pos));
+        }
+        let limits = Limits::move_time(budget(ms));
+        let result = self.searcher.search(&game, limits, &mut |_| {});
+        let Some(line) = result.lines.first() else { return error("aucun coup trouvé") };
+        let mv = line.pv[0];
+        format!(
+            "{{\"ok\":true,\"move\":{},\"san\":{},\"score\":{},\"depth\":{},\"nodes\":{},\"ms\":{:.0},\"line\":{}}}",
+            quote(&mv.to_string()),
+            quote(&to_san(&game.pos, mv, Language::French)),
+            score(line.score),
+            line.depth,
+            result.nodes,
+            result.elapsed_ms,
+            list(&line_to_san(&game.pos, &line.pv, Language::French)),
+        )
+    }
+
+    /// Raisons d'un coup, tirées de la recherche et des motifs.
+    pub fn explain(&mut self, fen: &str, history: &str, uci: &str, ms: f64) -> String {
+        let game = match read_game(fen, history) {
+            Ok(g) => g,
+            Err(e) => return error(&e),
+        };
+        let found = legal_moves(&game.pos).iter().copied().find(|m| m.to_string() == uci);
+        let mv: Move = match found {
+            Some(m) => m,
+            None => return error("coup illégal"),
+        };
+        let Some(e) = explain(&mut self.searcher, &game, mv, budget(ms)) else {
+            return error("coup illégal");
+        };
+        let reasons: Vec<String> = e
+            .reasons
+            .iter()
+            .map(|r| format!("{{\"kind\":{},\"text\":{}}}", quote(r.kind.code()), quote(&r.text)))
+            .collect();
+        let alternative = match &e.alternative {
+            Some((san, s)) => format!("{{\"san\":{},\"score\":{}}}", quote(san), score(*s)),
+            None => "null".into(),
+        };
+        format!(
+            "{{\"ok\":true,\"reasons\":[{}],\"score\":{},\"depth\":{},\"line\":{},\"alternative\":{alternative}}}",
+            reasons.join(","),
+            score(e.score),
+            e.depth,
+            list(&e.line),
+        )
+    }
+
+    /// Juge le coup qui mène de `before` à `after` (un ou deux demi-coups plus tard).
+    pub fn judge(&mut self, before: &str, after: &str, history: &str, ms: f64) -> String {
+        let (game, target) = match (read_game(before, history), Position::from_fen(after)) {
+            (Ok(g), Ok(t)) => (g, t),
+            (Err(e), _) => return error(&e),
+            (_, Err(e)) => return error(&format!("position refusée : {e}")),
+        };
+        let Some(moves) = path(&game.pos, &target) else {
+            return error("aucun coup ne relie ces positions");
+        };
+        let Some(v) = judge(&mut self.searcher, &game, moves[0], budget(ms)) else {
+            return error("coup illégal");
+        };
+        let next = game.pos.make(moves[0]);
+        format!(
+            "{{\"ok\":true,\"class\":{},\"loss\":{:.4},\"played\":{},\"playedSan\":{},\"best\":{},\"bestSan\":{},\"line\":{},\"reply\":{},\"before\":{},\"after\":{},\"chances\":[{:.3},{:.3}],\"missedMate\":{},\"depth\":{},\"next\":{},\"fin\":{}}}",
+            quote(v.class.code()),
+            v.loss,
+            quote(&moves[0].to_string()),
+            quote(&to_san(&game.pos, moves[0], Language::French)),
+            quote(&v.best.to_string()),
+            quote(&to_san(&game.pos, v.best, Language::French)),
+            list(&line_to_san(&game.pos, &v.best_line, Language::French)),
+            list(&line_to_san(&next, &v.reply_line, Language::French)),
+            score(v.before),
+            score(v.after),
+            win_chance(v.before),
+            win_chance(v.after),
+            v.missed_mate.map_or("null".into(), |n| n.to_string()),
+            v.depth,
+            quote(&next.to_fen()),
+            fin(&target),
+        )
+    }
+}
+
+/// `"mat"` ou `"pat"` si le camp au trait n'a plus de coup, sinon `null`.
+fn fin(pos: &Position) -> String {
+    match (legal_moves(pos).is_empty(), pos.in_check()) {
+        (true, true) => quote("mat"),
+        (true, false) => quote("pat"),
+        _ => "null".into(),
+    }
+}
+
+/// Nœuds visités à profondeur fixe, moteur neuf : doit être identique au binaire natif.
+#[wasm_bindgen]
+pub fn signature(fen: &str, depth: i32) -> f64 {
+    let Ok(game) = Game::from_fen(fen) else { return -1.0 };
+    let mut searcher = Searcher::new(Evaluation::new(), 16, clock);
+    searcher.search(&game, Limits::depth(depth), &mut |_| {}).nodes as f64
+}
+
+/// Rejoue des coups en notation anglaise depuis la position de départ. Renvoie le FEN final et
+/// ceux de toutes les positions traversées.
+#[wasm_bindgen]
+pub fn replay(moves: &str) -> String {
+    let mut pos = Position::startpos();
+    let mut fens = vec![pos.to_fen()];
+    for (i, text) in moves.split_whitespace().enumerate() {
+        match parse_san(&pos, text) {
+            Some(mv) => {
+                pos = pos.make(mv);
+                fens.push(pos.to_fen());
+            }
+            None => return error(&format!("coup {} illisible", i + 1)),
+        }
+    }
+    format!("{{\"ok\":true,\"fen\":{},\"fens\":{}}}", quote(&pos.to_fen()), list(&fens))
+}
+
+/// Temps de réflexion borné. `NaN` traverse `clamp` et rendrait la recherche infinie.
+fn budget(ms: f64) -> f64 {
+    if ms.is_nan() { MIN_MS } else { ms.clamp(MIN_MS, MAX_MS) }
+}
+
+/// Place les positions connues à leur rang dans la partie. Un trou vaut 0, une clé qui ne
+/// correspond à rien : les répétitions restent comptées à la bonne distance.
+fn read_game(fen: &str, history: &str) -> Result<Game, String> {
+    let pos = Position::from_fen(fen).map_err(|e| format!("position refusée : {e}"))?;
+    let ply = |p: &Position| 2 * usize::from(p.fullmove()) + usize::from(p.side() == Color::Black);
+    let last = ply(&pos);
+    let span = usize::from(pos.halfmove());
+    let mut keys = vec![0; span + 1];
+    keys[span] = pos.key();
+    for old in history.lines().take(1000).filter_map(|l| Position::from_fen(l).ok()) {
+        let back = last.wrapping_sub(ply(&old));
+        if (1..=span).contains(&back) {
+            keys[span - back] = old.key();
+        }
+    }
+    Ok(Game { pos, keys })
+}
+
+fn score(value: i32) -> String {
+    match mate_in(value) {
+        Some(n) => format!("{{\"mate\":{n}}}"),
+        None => format!("{{\"cp\":{value}}}"),
+    }
+}
+
+fn list(items: &[String]) -> String {
+    format!("[{}]", items.iter().map(|s| quote(s)).collect::<Vec<_>>().join(","))
+}
+
+fn error(message: &str) -> String {
+    format!("{{\"ok\":false,\"error\":{}}}", quote(message))
+}
+
+/// Chaîne JSON.
+fn quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historique_place_au_bon_rang() {
+        // Après Cf3 Cf6 Cg1 Cg8, la position de départ revient quatre demi-coups plus tard.
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3";
+        let game = read_game(fen, engine::START_FEN).unwrap();
+        assert_eq!(game.keys.len(), 5);
+        assert_eq!(game.keys[0], game.keys[4]);
+        assert_eq!(game.keys[1..4], [0, 0, 0]);
+        assert_eq!(game.repetitions(), 2);
+    }
+
+    #[test]
+    fn temps_toujours_fini() {
+        for ms in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 0.0, 1e300] {
+            assert!((MIN_MS..=MAX_MS).contains(&budget(ms)));
+        }
+    }
+
+    #[test]
+    fn jugement_en_json() {
+        // Hors navigateur, seule la lecture des positions est testable : pas d'horloge.
+        let mut engine = Engine::new(1);
+        let start = engine::START_FEN;
+        assert!(engine.judge(start, start, "", 50.0).contains("aucun coup"));
+        assert!(engine.judge("x", start, "", 50.0).contains("refusée"));
+        assert!(engine.judge(start, "x", "", 50.0).contains("refusée"));
+    }
+
+    #[test]
+    fn json_echappe() {
+        assert_eq!(quote("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
+    }
+
+    #[test]
+    fn rejeu() {
+        let fen = "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq - 1 5";
+        let reply = replay("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6");
+        assert!(reply.starts_with(&format!("{{\"ok\":true,\"fen\":\"{fen}\",\"fens\":[")));
+        assert_eq!(reply.matches(" w ").count() + reply.matches(" b ").count(), 1 + 9);
+        assert!(replay("e4 e4").contains("coup 2 illisible"));
+    }
+}

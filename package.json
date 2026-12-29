@@ -1,0 +1,15 @@
+{
+  "name": "chess-coach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wasm-pack build wasm --release --target web --no-typescript --no-pack --out-dir ../extension/moteur --out-name moteur",
+    "test": "cargo test && npm run test:unit && npm run test:extension",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:extension": "playwright test --config tests/playwright.config.mjs",
+    "windows": "bash outils/copier-vers-windows.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "chess-coach-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Bindings WebAssembly du moteur."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+engine = { path = "../engine" }
+wasm-bindgen = "0.2"

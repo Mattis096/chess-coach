@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["engine", "cli", "wasm", "entrainement"]
+exclude = ["outils"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# Tests et perft : optimisés, mais avec debug_assert! et contrôle des débordements.
+[profile.test]
+opt-level = 3
+debug-assertions = true
+overflow-checks = true

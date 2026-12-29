@@ -1,0 +1,10 @@
+/target
+/outils/fastchess
+/outils/sprt
+/extension/moteur
+node_modules
+test-results
+/tests/captures
+/entrainement/donnees
+__pycache__
+/.claude/settings.local.json

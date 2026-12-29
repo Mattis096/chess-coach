@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "chess-coach",
+  "version": "0.1.0",
+  "description": "Indices graduels contre l'ordinateur, calculés en local par un moteur maison. Inactif contre un humain.",
+  "minimum_chrome_version": "116",
+  "permissions": ["offscreen", "storage"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.chess.com/*"],
+      "js": ["whitelist.page.js", "page.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.chess.com/*"],
+      "js": ["whitelist.js", "position.js", "journal.js", "panel.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

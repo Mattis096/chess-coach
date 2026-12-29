@@ -1,0 +1,7 @@
+# Binaire natif : pour cette machine seulement (AVX2). Les résultats restent identiques, tout le
+# calcul est entier. WASM : SIMD 128 bits, pris en charge par Chrome depuis la version 91.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=native"]
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

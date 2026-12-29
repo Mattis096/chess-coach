@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fausse page</title>
+    <!-- Imite la structure relevée sur chess.com. Aucun élément ni script du site. -->
+    <style>
+      body { margin: 0; min-height: 1600px; background: #302e2b; color: #ddd; font: 14px sans-serif; }
+      #zone { margin: 60px 0 0 90px; width: 480px; }
+      wc-chess-board { display: block; position: relative; width: 100%; aspect-ratio: 1;
+        background: repeating-conic-gradient(#739552 0 25%, #ebecd0 0 50%) 0 0 / 25% 25%; }
+      .piece { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center;
+        font-size: 34px; }
+      .bouge .piece { transition: left .15s, top .15s; }
+    </style>
+  </head>
+  <body>
+    <div id="zone"><wc-chess-board class="board"></wc-chess-board></div>
+    <wc-simple-move-list></wc-simple-move-list>
+    <script>
+      const GLYPHS = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+      // Tout ce que l'extension pourrait faire à la page est compté ici.
+      const spy = { reads: 0, answers: 0, input: [], calls: [] };
+      let state = { fen: null, turn: null, playingAs: 1, flipped: false };
+      const board = document.querySelector('wc-chess-board');
+
+      function render() {
+        const [placement] = state.fen.split(' ');
+        const wanted = [];
+        placement.split('/').forEach((row, i) => {
+          let file = 1;
+          for (const c of row) {
+            if (/\d/.test(c)) file += Number(c);
+            else wanted.push([c, file++, 8 - i]);
+          }
+        });
+        board.classList.toggle('flipped', state.flipped);
+        board.replaceChildren(...wanted.map(([c, file, rank]) => {
+          const piece = document.createElement('div');
+          const color = c === c.toUpperCase() ? 'w' : 'b';
+          piece.className = `piece ${color}${c.toLowerCase()} square-${file}${rank}`;
+          piece.textContent = GLYPHS[c.toLowerCase()];
+          piece.style.color = color === 'w' ? '#fff' : '#111';
+          piece.style.left = `${(state.flipped ? 8 - file : file - 1) * 12.5}%`;
+          piece.style.top = `${(state.flipped ? rank - 1 : 8 - rank) * 12.5}%`;
+          return piece;
+        }));
+      }
+
+      const api = {
+        getFEN() { spy.reads++; return state.fen; },
+        getTurn() { spy.reads++; return state.turn ?? (state.fen.split(' ')[1] === 'w' ? 1 : 2); },
+        getPlayingAs() { spy.reads++; return state.playingAs; },
+        // Le vrai objet sait jouer des coups : y toucher serait une faute.
+        move() { spy.calls.push('move'); },
+        load() { spy.calls.push('load'); },
+      };
+      board.game = api;
+      for (const type of ['pointerdown', 'mousedown', 'click', 'touchstart', 'keydown', 'drop'])
+        board.addEventListener(type, () => spy.input.push(type), true);
+      document.addEventListener('chess-coach:state', () => spy.answers++);
+
+      window.fake = {
+        spy,
+        set(changes) { state = { ...state, ...changes }; render(); },
+        go(path) { history.pushState({}, '', path); },
+        withoutGame() { delete board.game; },
+        moves(html) { document.querySelector('wc-simple-move-list').innerHTML = html; },
+        /** Seulement les pièces, sans changer ce que répond le jeu. */
+        desync(square, to) {
+          document.querySelector(`.square-${square}`).className = `piece wp square-${to}`;
+        },
+      };
+      window.fake.set({ fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' });
+    </script>
+  </body>
+</html>
