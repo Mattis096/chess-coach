@@ -65,7 +65,19 @@ Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
 - **`premiersCoups`** : confirme le format lu par le repli (`.node`, `data-figurine`). Le bilan s'en
   sert aussi pour retrouver les coups joués avant l'ouverture du panneau.
 
-## 4. Autres modes
+## 4. À regarder à l'œil
+
+| Quoi | Attendu |
+|---|---|
+| Panneau ouvert, à ton tour, sans rien demander | Aucun indice, aucune flèche, aucun score. |
+| Indice 3 sur un coup de cavalier | Flèche en L, deux cases d'abord. |
+| Faire défiler, redimensionner, passer en mode théâtre, retourner l'échiquier | La flèche reste calée. |
+| `Alt+Maj+C`, puis `Alt+Maj+I` depuis la page | Panneau ouvert, puis premier indice. |
+| Recharger la page en pleine partie | Les coups déjà joués et leur qualité reviennent. |
+| Nouvelle partie après une autre | Deux lignes dans l'historique, pas une. |
+| Abandon, nulle par accord ou répétition | La partie reste « inachevée » : seuls le mat et le pat se lisent dans la position. |
+
+## 5. Autres modes
 
 `/practice` et les finales restent **refusés**. Pour en ajouter un, ouvre-le, lance
 `relever('nom du mode')` et vérifie qu'aucun humain ne peut se trouver en face à cette adresse.

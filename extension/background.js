@@ -3,7 +3,9 @@ import './whitelist.js';
 
 const { isAllowed } = globalThis.ChessCoachWhitelist;
 const OFFSCREEN = 'offscreen.html';
-const TYPES = new Set(['analyse', 'explain', 'judge', 'opening', 'replay']);
+const TYPES = new Set(['analyse', 'explain', 'judge', 'opening', 'replay', 'legal']);
+/** Sans réponse, et toujours acceptés : arrêter un calcul est sans risque, même hors liste blanche. */
+const HALTS = new Set(['cancel', 'stop']);
 
 // Hors d'une partie contre l'ordinateur, l'icône est grisée et aucun panneau n'existe.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -20,12 +22,16 @@ function setPanel(tabId, enabled) {
 /** Seulement pour ne pas créer deux documents à la fois ; sans importance s'il est perdu. */
 let creating = null;
 
-async function ensureOffscreen() {
+async function hasOffscreen() {
   const contexts = await chrome.runtime.getContexts({
     contextTypes: ['OFFSCREEN_DOCUMENT'],
     documentUrls: [chrome.runtime.getURL(OFFSCREEN)],
   });
-  if (contexts.length > 0) return;
+  return contexts.length > 0;
+}
+
+async function ensureOffscreen() {
+  if (await hasOffscreen()) return;
   creating ??= chrome.offscreen
     .createDocument({
       url: OFFSCREEN,
@@ -50,17 +56,33 @@ async function relay(message, tab) {
   }
 }
 
+/** Même chemin que `relay`, pour ne pas doubler la demande qu'il faut arrêter. */
+async function halt(type, tab) {
+  await creating;
+  if (await hasOffscreen()) await chrome.runtime.sendMessage({ target: 'offscreen', type, tab });
+}
+
+// Raccourci clavier de Chrome : le content script décide s'il a quelque chose à en faire.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (tab?.id !== undefined) chrome.tabs.sendMessage(tab.id, { type: 'command', command }).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target !== 'service-worker') return false;
+  if (message.type === 'progress') {
+    // Le document hors écran ne peut pas écrire aux onglets lui-même.
+    if (sender.id === chrome.runtime.id && !sender.tab) {
+      const { tab, id, result } = message;
+      chrome.tabs.sendMessage(tab, { type: 'progress', id, result }, { frameId: 0 }).catch(() => {});
+    }
+    return false;
+  }
   const fromTab =
     sender.id === chrome.runtime.id &&
     sender.tab?.id !== undefined &&
     sender.origin === 'https://www.chess.com';
-  if (fromTab && message.type === 'cancel') {
-    // Toujours accepté : arrêter un calcul est sans risque, même hors liste blanche.
-    chrome.runtime
-      .sendMessage({ target: 'offscreen', type: 'cancel', tab: sender.tab.id })
-      .catch(() => {});
+  if (fromTab && HALTS.has(message.type)) {
+    halt(message.type, sender.tab.id).catch(() => {});
     return false;
   }
   if (fromTab && message.type === 'panel') {

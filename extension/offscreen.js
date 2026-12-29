@@ -1,11 +1,20 @@
-// Document hors écran : héberge le Worker et met les demandes en file.
+// Document hors écran : héberge le Worker et met les recherches en file.
 //
-// Une recherche WebAssembly ne s'interrompt pas de l'extérieur : annuler, c'est tuer le Worker
-// et en relancer un.
+// Annuler, c'est lever un drapeau en mémoire partagée : le moteur s'arrête en une milliseconde
+// environ et garde sa table. Sans mémoire partagée, il faut tuer le Worker et tout recharger.
+import init, { legal, opening, replay } from './moteur/moteur.js';
 
 const IDLE_MS = 5 * 60 * 1000;
-/** Sans recherche, donc instantané : jamais annulé, et n'annule rien. */
-const INSTANT = new Set(['opening', 'replay']);
+const shared = globalThis.crossOriginIsolated ? new SharedArrayBuffer(4) : null;
+const stopFlag = shared && new Int32Array(shared);
+
+/** Sans recherche, donc instantané : répondu ici, sans attendre le Worker. */
+const INSTANT = {
+  opening: ({ fens }) => opening(fens.join('\n')),
+  replay: ({ moves }) => replay(moves),
+  legal: ({ fen }) => legal(fen),
+};
+let instantReady = null;
 
 let worker = null;
 let active = null;
@@ -14,18 +23,31 @@ let idle = setTimeout(() => window.close(), IDLE_MS);
 
 function start() {
   worker = new Worker('worker.js', { type: 'module' });
-  worker.onmessage = ({ data }) => finish(data);
+  worker.postMessage({ type: 'init', shared });
+  worker.onmessage = ({ data }) => (data.progress ? progress(data) : finish(data));
   worker.onerror = (event) => {
-    worker.terminate();
-    worker = null;
+    kill();
     finish({ ok: false, error: event.message || 'le moteur a planté' });
   };
+}
+
+function kill() {
+  worker?.terminate();
+  worker = null;
+}
+
+function progress({ id, progress: result }) {
+  if (!active || active.answered || active.message.id !== id) return;
+  active.latest = result;
+  chrome.runtime.sendMessage({
+    target: 'service-worker', type: 'progress', tab: active.message.tab, id, result,
+  }).catch(() => {});
 }
 
 function finish(reply) {
   const job = active;
   active = null;
-  job?.respond(reply);
+  if (job && !job.answered) job.respond(job.stopped ? { ...reply, stopped: true } : reply);
   pump();
 }
 
@@ -33,21 +55,49 @@ function pump() {
   if (active || queue.length === 0) return;
   if (!worker) start();
   active = queue.shift();
+  // Le Worker est au repos : personne d'autre ne lit le drapeau.
+  if (stopFlag) Atomics.store(stopFlag, 0, 0);
   worker.postMessage(active.message);
+}
+
+/** Fait rendre la main au Worker. `false` s'il a fallu le tuer. */
+function interrupt() {
+  if (stopFlag) {
+    Atomics.store(stopFlag, 0, 1);
+    return true;
+  }
+  kill();
+  return false;
 }
 
 /** Une nouvelle demande d'un onglet remplace la précédente du même onglet. */
 function cancelTab(tab) {
   const cancelled = { ok: false, cancelled: true, error: 'remplacée par une demande plus récente' };
-  const obsolete = (job) => job?.message.tab === tab && !INSTANT.has(job.message.type);
+  const obsolete = (job) => job?.message.tab === tab;
   for (const job of queue.filter(obsolete)) job.respond(cancelled);
   queue = queue.filter((job) => !obsolete(job));
-  if (obsolete(active)) {
-    worker.terminate();
-    worker = null;
-    const job = active;
-    active = null;
-    job.respond(cancelled);
+  if (!obsolete(active) || active.answered) return;
+  active.respond(cancelled);
+  active.answered = true;
+  // Tué, le Worker ne répondra plus : la place est libre tout de suite.
+  if (!interrupt()) active = null;
+}
+
+/** Le joueur se contente de ce qui est déjà calculé. Un jugement écourté, lui, serait faux. */
+function stopTab(tab) {
+  if (active?.message.tab !== tab || active.answered) return;
+  if (!['analyse', 'explain'].includes(active.message.type)) return;
+  if (!stopFlag && !active.latest) return;
+  active.stopped = true;
+  if (!interrupt()) finish(active.latest);
+}
+
+async function answerNow({ type, ...message }) {
+  try {
+    await (instantReady ??= init());
+    return JSON.parse(INSTANT[type](message));
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
   }
 }
 
@@ -56,8 +106,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.target !== 'offscreen' || sender.id !== chrome.runtime.id || sender.tab) return false;
   clearTimeout(idle);
   idle = setTimeout(() => window.close(), IDLE_MS);
-  if (!INSTANT.has(message.type)) cancelTab(message.tab);
-  if (message.type === 'cancel') return false;
+  if (Object.hasOwn(INSTANT, message.type)) {
+    answerNow(message).then(respond);
+    return true;
+  }
+  if (message.type === 'stop') {
+    stopTab(message.tab);
+    return false;
+  }
+  cancelTab(message.tab);
+  if (message.type === 'cancel') {
+    pump();
+    return false;
+  }
   queue.push({ message, respond });
   pump();
   return true;

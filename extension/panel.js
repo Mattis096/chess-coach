@@ -7,8 +7,8 @@
   const PORT = 'chess-coach';
 
   /**
-   * `on` : { open(), close(), openPanel(), hint(), review(), closeReview(), go(step),
-   * settings(changes) }.
+   * `on` : { open(), close(), openPanel(), settings(changes), action(name, message) }. Les actions
+   * sont listées dans content.js et review.js ; un nom inconnu y est ignoré.
    */
   function createPanel(settings, on) {
     const overlay = createOverlay({ onOpen: on.openPanel });
@@ -16,12 +16,19 @@
       settings,
       status: { text: '', warn: false },
       score: '',
+      /** Barre d'évaluation : chances de gain du joueur, de 0 à 1. Nul : barre absente. */
+      bar: null,
       button: { text: '', enabled: false },
+      /** Calcul attendu par le joueur : { value, max, text }. Nul : rien à attendre. */
+      progress: null,
       hint: [],
       alert: null,
       opening: null,
+      /** Derniers coups : { ply, side, san, class }. */
+      moves: [],
       reviewButton: { text: '', enabled: false },
-      review: null,
+      /** Page à la place du jeu : bilan, exercice ou historique (review.js). Nul : le jeu. */
+      page: null,
     };
     /** Un seul en pratique. Chrome peut en garder deux un instant à la réouverture. */
     const ports = new Set();
@@ -42,22 +49,19 @@
       push();
     }
 
-    const actions = {
-      hint: () => on.hint(),
-      review: () => on.review(),
-      closeReview: () => on.closeReview(),
-      closeAlert: () => change('alert', null),
-      go: ({ step }) => on.go(step),
-      settings: ({ changes }) => {
-        on.settings(changes);
-        push();
-      },
-    };
+    function onMessage(message) {
+      if (message?.type === 'closeAlert') return change('alert', null);
+      if (message?.type === 'settings') {
+        on.settings(message.changes);
+        return push();
+      }
+      on.action(message?.type, message);
+    }
 
     function onConnect(port) {
       if (port.name !== PORT || port.sender?.id !== chrome.runtime.id) return;
       ports.add(port);
-      port.onMessage.addListener((message) => actions[message?.type]?.(message));
+      port.onMessage.addListener(onMessage);
       port.onDisconnect.addListener(() => {
         ports.delete(port);
         if (ports.size > 0) return;
@@ -74,20 +78,18 @@
       isOpen: () => ports.size > 0,
       setStatus: (text, warn = false) => change('status', { text, warn }),
       setScore: (text) => change('score', text),
+      setBar: (chance) => change('bar', chance),
       setButton: (text, enabled) => change('button', { text, enabled }),
+      setProgress: (progress) => change('progress', progress),
       /** `lines` : { text, minor? }. */
       setHint: (lines) => change('hint', lines),
       /** `title` nul : ferme l'alerte. */
       setAlert: (title, lines = []) => change('alert', title ? { title, lines } : null),
       /** `info` : { name, code, lines }. Nul : aucune ouverture reconnue. */
       setOpening: (info) => change('opening', info),
+      setMoves: (moves) => change('moves', moves),
       setReviewButton: (text, enabled) => change('reviewButton', { text, enabled }),
-      /**
-       * Page du bilan, à la place du jeu. Nul : retour au jeu.
-       * { summary, title?, lines?, board?, flipped?, arrows?, better?, step?, steps? }, où
-       * `better` est la légende de la flèche orange, « meilleur » par défaut.
-       */
-      setReview: (page) => change('review', page),
+      setPage: (page) => change('page', page),
       draw: overlay.draw,
       moveBoard: overlay.moveBoard,
       clearDrawing: overlay.clearDrawing,

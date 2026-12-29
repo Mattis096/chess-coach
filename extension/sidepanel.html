@@ -6,43 +6,97 @@
     <title>chess-coach</title>
     <link rel="stylesheet" href="sidepanel.css" />
     <script src="position.js" defer></script>
+    <script src="journal.js" defer></script>
+    <script src="notation.js" defer></script>
+    <script src="texts.js" defer></script>
+    <script src="games.js" defer></script>
     <script src="draw.js" defer></script>
+    <script src="charts.js" defer></script>
+    <script src="pages.js" defer></script>
     <script src="sidepanel.js" defer></script>
   </head>
   <body>
     <header>
+      <img src="icones/48.png" alt="" width="24" height="24" />
       <h1>chess-coach</h1>
       <output id="score" title="Avantage pour toi, en pions"></output>
+      <button id="open-history" class="icon" type="button" aria-label="Historique" title="Historique (H)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12a8 8 0 1 0 2.600-5.900M4 4v4.500h4.500M12 8v4.500l3 2" />
+        </svg>
+      </button>
+      <button
+        id="open-settings" class="icon" type="button" aria-label="Réglages" title="Réglages (R)"
+        aria-expanded="false" aria-controls="settings"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" />
+          <circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="13" cy="17" r="2" />
+        </svg>
+      </button>
     </header>
+
+    <form id="settings" hidden>
+      <fieldset class="choice" id="pace">
+        <legend>Analyse</legend>
+        <label><input type="radio" name="pace" value="5" /><span>Rapide</span></label>
+        <label><input type="radio" name="pace" value="8" /><span>Équilibrée</span></label>
+        <label><input type="radio" name="pace" value="10" /><span>Profonde</span></label>
+      </fieldset>
+      <label class="stacked">
+        <span>Voir à l’avance</span>
+        <output id="ahead-text"></output>
+        <input name="ahead" type="range" min="1" max="10" step="1" />
+        <small id="effort"></small>
+      </label>
+      <label><input name="alert" type="checkbox" /><span>Alerte gaffe et qualité des coups</span></label>
+      <label><input name="alwaysArrow" type="checkbox" /><span>Toujours afficher la flèche</span></label>
+      <label><input name="bar" type="checkbox" /><span>Barre d’évaluation</span></label>
+      <label>
+        <span>Notation</span>
+        <select name="notation">
+          <option value="fr">Cf3 (français)</option>
+          <option value="en">Nf3 (anglais)</option>
+          <option value="figurines">♘&#xFE0E;f3 (figurines)</option>
+        </select>
+      </label>
+      <label>
+        <span>Thème</span>
+        <select name="theme">
+          <option value="auto">Comme le système</option>
+          <option value="clair">Clair</option>
+          <option value="sombre">Sombre</option>
+        </select>
+      </label>
+      <details>
+        <summary>Raccourcis clavier</summary>
+        <dl id="shortcuts"></dl>
+      </details>
+    </form>
 
     <main id="waiting">
       <p>En attente d’une partie contre l’ordinateur sur chess.com.</p>
+      <button id="play" class="primary" type="button">Jouer contre l’ordinateur</button>
     </main>
 
     <main id="game" hidden>
+      <div id="bar" role="img" hidden><span></span><b></b></div>
       <div id="alert" role="alert" hidden></div>
       <p id="status" role="status"></p>
-      <button id="next" class="primary" type="button"></button>
+      <div class="ask">
+        <button id="next" class="primary" type="button"></button>
+        <button id="stop" class="secondary" type="button" hidden>Arrêter</button>
+      </div>
+      <div id="progress" hidden><progress></progress><small></small></div>
       <div id="hint" aria-live="polite"></div>
       <details id="opening" hidden>
         <summary></summary>
         <div></div>
       </details>
+      <section id="moves" aria-label="Coups joués" hidden></section>
       <button id="review-button" class="secondary" type="button"></button>
-      <form id="settings">
-        <label class="stacked">
-          <span>Voir à l’avance</span>
-          <output id="ahead-text"></output>
-          <input name="ahead" type="range" min="1" max="10" step="1" />
-          <small id="effort"></small>
-        </label>
-        <label><input name="alert" type="checkbox" /><span>Alerte gaffe</span></label>
-        <label>
-          <input name="alwaysArrow" type="checkbox" /><span>Toujours afficher la flèche</span>
-        </label>
-      </form>
     </main>
 
-    <main id="review" hidden></main>
+    <main id="page" hidden></main>
   </body>
 </html>

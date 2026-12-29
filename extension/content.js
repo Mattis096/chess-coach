@@ -4,8 +4,12 @@
 (() => {
   const { isAllowed } = globalThis.ChessCoachWhitelist;
   const Position = globalThis.ChessCoachPosition;
-  const { createJournal, worst, moveNumber } = globalThis.ChessCoachJournal;
+  const { createJournal, moveNumber } = globalThis.ChessCoachJournal;
+  const Games = globalThis.ChessCoachGames;
+  const Texts = globalThis.ChessCoachTexts;
+  const store = globalThis.ChessCoachStore;
   const { createPanel } = globalThis.ChessCoachPanel;
+  const { createReview, applyVerdict, toRecord, fromRecord, JUDGE_MS } = globalThis.ChessCoachReview;
 
   const URL_CHECK_MS = 250;
   /** Laisse finir l'animation d'un coup avant de lire la position. */
@@ -16,16 +20,24 @@
   /** Garde-fou : au-delà, l'analyse s'arrête et annonce la profondeur vraiment atteinte. */
   const MAX_ANALYSE_MS = 30_000;
   /** Temps pour chercher les raisons d'un coup déjà trouvé. */
-  const EXPLAIN_MS = 2000;
-  /** Temps pour juger un coup déjà joué, en arrière-plan. */
-  const JUDGE_MS = 1000;
-  const REVIEW_COUNT = 3;
-  /** Coups de théorie affichés au plus : les premiers sont les plus représentés du livre. */
-  const THEORY_COUNT = 5;
+  const EXPLAIN_MS = 1200;
+  /** Profondeur, en demi-coups, à partir de laquelle un résultat provisoire vaut d'être montré. */
+  const EARLY_DEPTH = 8;
+  /** Durée pendant laquelle la flèche suit l'échiquier image par image après un changement. */
+  const TRACK_MS = 500;
+  /** Au-delà, une partie enregistrée n'est plus reprise au chargement de la page. */
+  const RESUME_MS = 24 * 3600 * 1000;
+  const SAVE_MS = 300;
   const DEFAULTS = {
-    ahead: 8, alwaysArrow: false, alert: true, opening: false,
+    ahead: 8, alwaysArrow: false, alert: true, opening: false, bar: false, theme: 'auto', notation: 'fr',
   };
+  const THEMES = ['auto', 'clair', 'sombre'];
   const PIECES = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
+  /** Ce que montre chaque indice. Le dernier libellé est celui du bouton quand tout est affiché. */
+  const [IDEA, PIECE, MOVE, REASONS] = [1, 2, 3, 4];
+  const LABELS = [
+    'Indice 1 : l’idée', 'Indice 2 : la pièce', 'Indice 3 : le coup', 'Indice 4 : pourquoi', 'Tout est affiché',
+  ];
 
   const settings = { ...DEFAULTS };
   /** Tout ce qui n'existe que sur une page autorisée. `null` ailleurs. */
@@ -47,6 +59,8 @@
       activate();
     } else {
       bindBoard();
+      // Une mise en page qui bouge sans défilement ni changement de taille se voit ici.
+      if (session.drawn && placeDrawing()) track();
     }
   }
 
@@ -56,43 +70,70 @@
         open: onPanelOpen,
         close: onPanelClose,
         openPanel: () => notify({ type: 'open-panel' }),
-        hint: nextHint,
-        review: openReview,
-        closeReview,
-        go: (step) => session?.goTo?.(step),
         settings: changeSettings,
+        action: onAction,
+      }),
+      review: createReview({
+        show: (page) => session?.panel.setPage(page),
+        close: () => session && showReviewButton(),
+        progress: (text) => session?.panel.setReviewButton(text, false),
+        request,
+        send: sendFromReview,
+        save: (game) => store.save(toRecord(game)).catch(() => {}),
+        live: (id) => (session?.game.id === id ? liveGame() : null),
       }),
       board: null,
       observer: null,
+      resizer: null,
       timer: 0,
-      frame: 0,
       retries: 0,
       /** Position affichée : { fen, board, ply, uncertain } ou null. */
       current: null,
       playingAs: null,
       myTurn: false,
       journal: createJournal(),
-      /** Un jugement est en cours d'exécution dans le moteur. */
-      judging: false,
-      /** FEN d'une position finale (mat, pat), apprise en jugeant le dernier coup. */
+      /** Partie en cours, telle qu'elle sera enregistrée. */
+      game: newGame(),
+      /** Le panneau a été ouvert et la partie identifiée : elle peut être enregistrée. */
+      ready: false,
+      /** Les premiers coups ont été réaffichés : la suite dira si c'est une nouvelle partie. */
+      sawStart: false,
+      saving: 0,
+      /** FEN d'une position finale (mat, pat). */
       finished: null,
       /** Réponse du livre d'ouvertures pour la position affichée. */
       opening: null,
       /** Demi-coup dont parle l'alerte affichée. */
       alertPly: null,
-      /** `null`, 'analyse' pendant le calcul du bilan, puis 'ouvert'. */
-      review: null,
       /** Dernière liste de coups rejouée : { moves, fen }. Évite de déranger le moteur. */
       replayed: null,
+      /** Recherche en cours : { id, kind }. Une seule à la fois. */
+      job: null,
+      /** Recherches demandées par le bilan : { message, resolve }. */
+      requests: [],
+      /** Indice affiché, et indice demandé. Entre les deux, le joueur attend. */
       level: 0,
+      wanted: 0,
+      /** Analyse de la position affichée, même si le joueur n'a encore rien demandé. */
       result: null,
-      busy: false,
+      /** Dessin en place : { shape, side, rect }. Nul : rien n'est dessiné. */
+      drawn: null,
+      frame: 0,
+      trackUntil: 0,
     };
     notify({ type: 'panel', enabled: true });
     session.panel.setStatus('Recherche de l’échiquier…');
     session.panel.setButton('Indice', false);
     showReviewButton();
     bindBoard();
+  }
+
+  function newGame() {
+    // L'adresse d'une partie contre un bot porte son nom : /play/computer/Wendy-BOT.
+    const [, bot] = /^\/play\/computer\/([\w-]+)/.exec(location.pathname) ?? [];
+    return {
+      id: `${Date.now()}`, date: Date.now(), bot: bot ?? 'Ordinateur', result: null, opening: null, solved: {},
+    };
   }
 
   /** Message sans réponse au service worker. */
@@ -105,28 +146,41 @@
 
   function onPanelOpen() {
     if (session.current && !session.current.uncertain) readOpening();
-    judgeNext();
+    work();
     scheduleRefresh();
   }
 
   /** Panneau fermé : plus aucun calcul ni dessin. Seul le journal de la partie continue. */
   function onPanelClose() {
     if (!session) return;
-    if (session.busy || session.judging) cancelSearch();
+    halt();
+    for (const { resolve } of session.requests.splice(0)) resolve(null);
     resetAdvice();
-    closeReview();
+    session.review.close();
     if (session.current) showTurn();
+  }
+
+  function onAction(name, message) {
+    if (!session) return;
+    if (name === 'hint') nextHint();
+    else if (name === 'stop') stopSearch();
+    else if (name === 'review') openReview();
+    else session.review.act(name, message);
   }
 
   function deactivate() {
     if (!session) return;
+    // Un bilan en attente d'une réponse ne doit plus rien demander.
+    session.review.close();
     const old = session;
+    const working = old.job !== null;
     session = null;
     sequence++;
-    if (old.busy || old.judging) cancelSearch();
+    if (working) notify({ type: 'cancel' });
     clearTimeout(old.timer);
     cancelAnimationFrame(old.frame);
     old.observer?.disconnect();
+    old.resizer?.disconnect();
     old.panel.remove();
     notify({ type: 'panel', enabled: false });
   }
@@ -142,6 +196,7 @@
   function bindBoard() {
     if (session.board?.isConnected) return;
     session.observer?.disconnect();
+    session.resizer?.disconnect();
     session.board = document.querySelector('wc-chess-board');
     if (!session.board) {
       if (session.current) {
@@ -152,6 +207,7 @@
     }
     session.observer = new MutationObserver(() => {
       session.retries = 0;
+      track();
       scheduleRefresh();
     });
     session.observer.observe(session.board, {
@@ -160,6 +216,8 @@
       attributes: true,
       attributeFilter: ['class'],
     });
+    session.resizer = new ResizeObserver(track);
+    session.resizer.observe(session.board);
     scheduleRefresh();
   }
 
@@ -276,65 +334,97 @@
     showTurn();
     // Jamais de flèche automatique sur une position devinée.
     const automatic = settings.alwaysArrow && !position.uncertain && mine.panel.isOpen();
-    if (automatic && mine.myTurn && !mine.busy && !mine.result) reveal(2);
-    else if (automatic && mine.result?.move && mine.level < 2) reveal(2);
+    if (automatic && mine.myTurn) mine.wanted = Math.max(mine.wanted, MOVE);
+    work();
+    settle();
   }
 
   /** Nouvelle position : tout conseil précédent est périmé. */
   function setPosition(position) {
-    if (session.busy) cancelSearch();
+    if (['analyse', 'explain'].includes(session.job?.kind)) halt();
     session.current = position;
     resetAdvice();
-    if (!position) session.myTurn = false;
+    session.myTurn = position?.side === session.playingAs;
     session.opening = null;
     // Sans position lisible, l'historique reste : ce n'est souvent qu'une animation en cours.
     if (position?.uncertain) {
       session.journal.clear();
+      session.game = newGame();
       session.panel.setAlert(null);
+      session.panel.setMoves([]);
       // Sans historique sûr, un nom d'ouverture serait deviné.
       session.panel.setOpening(null);
     } else if (position) {
+      record(position);
       readOpening();
-      const fresh = session.journal.add(position);
-      // Coup repris ou nouvelle partie : l'alerte parlait d'un coup qui n'existe plus.
-      if (fresh && !session.journal.verdict(session.alertPly)) session.panel.setAlert(null);
-      judgeNext();
     }
+    showBar();
     showReviewButton();
-    if (!position) session.panel.setButton('Indice', false);
+    if (!position) session.panel.setButton(LABELS[0], false);
   }
 
-  /** Efface le conseil affiché et rend périmée toute réponse encore attendue. */
+  /** Efface le conseil affiché. */
   function resetAdvice() {
-    sequence++;
-    session.level = 0;
+    session.level = session.wanted = 0;
     session.result = null;
-    session.busy = false;
     session.panel.setHint([]);
     session.panel.setScore('');
+    session.panel.setProgress(null);
     stopDrawing();
   }
 
+  const waiting = () => session.wanted > session.level;
+
   function showTurn() {
-    const { current, playingAs, panel, busy } = session;
+    const { current, playingAs, panel, result } = session;
     session.myTurn = current.side === playingAs;
-    if (busy) return;
     if (session.finished === current.fen) {
       panel.setStatus('Partie terminée.');
+    } else if (result?.error && result.shown) {
+      panel.setStatus(`Analyse impossible : ${result.error}.`, true);
+    } else if (waiting()) {
+      panel.setStatus('Calcul en cours…');
     } else if (current.uncertain) {
       panel.setStatus('Position incertaine (lue à l’écran) : trait et roques supposés.', true);
     } else {
       panel.setStatus(session.myTurn ? 'À toi de jouer.' : 'Au tour de l’ordinateur.');
     }
     showButton();
+    showProgress();
   }
 
   function showButton() {
-    const { level, busy, myTurn, result, panel, current } = session;
-    if (result?.fin || session.finished === current?.fen) return panel.setButton('Partie terminée', false);
-    if (busy) return panel.setButton('Calcul en cours…', false);
-    const labels = ['Indice 1 : la pièce', 'Indice 2 : le coup', 'Indice 3 : pourquoi', 'Tout est affiché'];
-    panel.setButton(labels[level], myTurn && level < 3);
+    const { level, myTurn, panel, current } = session;
+    if (session.finished === current?.fen) return panel.setButton('Partie terminée', false);
+    if (waiting()) return panel.setButton('Calcul en cours…', false);
+    panel.setButton(LABELS[level], myTurn && level < REASONS);
+  }
+
+  /** Avancement, seulement si le joueur a demandé quelque chose : le calcul d'avance reste muet. */
+  function showProgress() {
+    const { job, result, level, panel } = session;
+    const visible = ['analyse', 'explain'].includes(job?.kind) && (waiting() || (level > 0 && result?.partial));
+    if (!visible) return panel.setProgress(null);
+    const depth = result?.depth ?? 0;
+    const text = job.kind === 'explain'
+      ? 'Recherche des raisons…'
+      : `${movesOf(depth)} coups vus sur ${settings.ahead}`;
+    panel.setProgress({ value: job.kind === 'explain' ? settings.ahead : movesOf(depth), max: settings.ahead, text });
+  }
+
+  const movesOf = (depth) => Math.ceil(depth / 2);
+
+  /** Barre d'évaluation : ce que l'on sait déjà de la position, sans calcul de plus. */
+  function showBar() {
+    const { panel, current, result, journal, game, playingAs, myTurn } = session;
+    if (!settings.bar || !current || current.uncertain) return panel.setBar(null);
+    if (session.finished === current.fen) {
+      return panel.setBar(game.result?.winner ? Number(game.result.winner === playingAs) : 0.5);
+    }
+    if (myTurn && result?.chance !== undefined) return panel.setBar(result.chance);
+    const after = journal.verdict(current.ply - 1)?.chances?.[1];
+    // Rien de neuf : la barre garde sa dernière valeur.
+    if (!myTurn && after !== undefined) panel.setBar(after);
   }
 
   // --- Analyse ---
@@ -362,138 +452,305 @@
   }
 
   /**
-   * Demande au moteur puis vérifie que la réponse concerne toujours ce qui est à l'écran.
-   * Renvoie `null` si elle est périmée.
+   * Une seule recherche à la fois : le document hors écran annule la précédente. Renvoie `null`
+   * si une autre l'a remplacée entre-temps, ou si la page n'est plus autorisée.
    */
-  async function ask(message) {
+  async function run(kind, message) {
     const mine = session;
-    const { fen, ply } = mine.current;
     const id = ++sequence;
-    mine.busy = true;
-    mine.panel.setStatus('Calcul en cours…');
-    showButton();
-    const history = historyBefore(ply);
-    const reply = await send({ ...message, id, fen, history });
-    const fresh = () => session === mine && sequence === id && mine.current?.fen === fen;
-    // La page a pu changer sans que l'observateur ait encore réagi : relit avant d'afficher.
-    const latest = fresh() && allowed() ? (await askPage())?.fen : null;
+    mine.job = { id, kind };
+    const reply = await send({ ...message, id });
     if (!allowed()) {
       checkUrl();
       return null;
     }
-    if (!fresh()) return null;
-    mine.busy = false;
-    // Un jugement a pu être interrompu par cette demande, prioritaire.
-    setTimeout(judgeNext, 0);
-    if (latest && latest !== fen) {
-      setPosition(null);
-      scheduleRefresh();
-      return null;
-    }
-    if (!reply.ok) {
-      showTurn();
-      mine.panel.setStatus(`Analyse impossible : ${reply.error}.`, true);
-      return null;
-    }
+    if (session !== mine || mine.job?.id !== id) return null;
+    mine.job = null;
     return reply;
+  }
+
+  /** Oublie la recherche en cours et arrête le moteur. */
+  function halt() {
+    if (!session.job) return;
+    sequence++;
+    session.job = null;
+    notify({ type: 'cancel' });
+  }
+
+  /**
+   * Lance la prochaine recherche utile, s'il n'y en a pas déjà une. Dans l'ordre : ce que le
+   * bilan attend, l'indice demandé, le dernier coup joué, l'indice suivant calculé d'avance,
+   * puis les coups plus anciens.
+   */
+  function work() {
+    const mine = session;
+    if (!mine || mine.job || !mine.panel.isOpen()) return;
+    const { current, journal, playingAs, result } = mine;
+    if (mine.requests.length > 0) return serve(mine.requests.shift());
+    const advise = current && mine.myTurn && mine.finished !== current.fen && !result?.error;
+    const missing = !result || result.partial ? analyse : result.reasons ? null : explain;
+    if (advise && waiting() && missing) return missing();
+    const pending = settings.alert && playingAs ? journal.pending(playingAs) : [];
+    const latest = pending.at(-1);
+    if (latest && latest.to.ply >= journal.last() - 1) return judge(latest);
+    if (advise && !current.uncertain && missing) return missing();
+    if (latest) judge(latest);
+  }
+
+  /** Recherche demandée par le bilan ou un exercice : elle passe devant tout le reste. */
+  function request(message) {
+    return new Promise((resolve) => {
+      session.requests.push({ message, resolve });
+      halt();
+      work();
+    });
+  }
+
+  async function serve({ message, resolve }) {
+    const reply = await run('bilan', message);
+    resolve(reply ?? { ok: false, cancelled: true });
+    work();
+  }
+
+  async function sendFromReview(message) {
+    const mine = session;
+    const reply = await send(message);
+    if (allowed()) return session === mine ? reply : null;
+    checkUrl();
+    return null;
+  }
+
+  async function analyse() {
+    const mine = session;
+    const { fen, ply } = mine.current;
+    const wanted = 2 * settings.ahead;
+    const reply = await run('analyse', {
+      type: 'analyse', fen, history: historyBefore(ply), depth: wanted, ms: MAX_ANALYSE_MS,
+    });
+    // Annulée sans remplaçante : le prochain changement relancera.
+    if (!reply || reply.cancelled) return;
+    if (reply.fin) finish(reply.fin);
+    mine.result = reply.ok ? { ...reply, wanted } : { error: reply.error };
+    work();
+    settle();
+  }
+
+  async function explain() {
+    const mine = session;
+    const { fen, ply } = mine.current;
+    const { result } = mine;
+    const reply = await run('explain', {
+      type: 'explain', fen, history: historyBefore(ply), move: result.move, ms: EXPLAIN_MS,
+    });
+    if (!reply || reply.cancelled) return;
+    if (reply.ok) Object.assign(result, { reasons: reply.reasons, alternative: reply.alternative, line: reply.line });
+    else mine.result = { error: reply.error };
+    work();
+    settle();
+  }
+
+  /** Résultat d'une profondeur terminée, en cours de recherche. */
+  function onProgress({ id, result }) {
+    const { job } = session;
+    if (job?.id !== id || job.kind !== 'analyse' || !result?.move) return;
+    session.result = { ...result, wanted: 2 * settings.ahead, partial: true };
+    settle();
   }
 
   function historyBefore(ply) {
     return session.journal.before(ply).map((old) => old.fen);
   }
 
-  /** Arrête le calcul en cours. Sans contrôle d'URL : on peut justement avoir quitté la page. */
-  function cancelSearch() {
-    notify({ type: 'cancel' });
+  /** Le joueur se contente de ce qui est déjà calculé. */
+  function stopSearch() {
+    if (['analyse', 'explain'].includes(session.job?.kind)) notify({ type: 'stop' });
   }
 
   function nextHint() {
-    if (!session?.current || !session.myTurn || session.busy || session.level >= 3) return;
-    reveal(session.level + 1);
+    const { current, myTurn, level, result } = session;
+    if (!current || !myTurn || waiting() || level >= REASONS || session.finished === current.fen) return;
+    if (result?.error) session.result = null;
+    session.wanted = level + 1;
+    // Le jugement d'un coup déjà joué attendra.
+    if (session.job?.kind === 'judge' && !available(session.wanted)) halt();
+    work();
+    settle();
+  }
+
+  /** A-t-on de quoi montrer cet indice ? Un coup provisoire suffit s'il vient d'assez loin. */
+  function available(level) {
+    const { result } = session;
+    if (!result?.move) return false;
+    if (level === IDEA || level === REASONS) return Boolean(result.reasons);
+    return !result.partial || result.depth >= Math.min(EARLY_DEPTH, result.wanted);
+  }
+
+  /** Met l'affichage au niveau de ce qui est connu et demandé. */
+  function settle() {
+    if (!session?.current) return;
+    const { result, wanted, level } = session;
+    showBar();
+    if (result?.error && waiting()) {
+      result.shown = true;
+      session.wanted = level;
+    } else if (waiting() && available(wanted)) {
+      return reveal(wanted);
+    } else if (level > 0 && result?.move) {
+      showHint();
+      track();
+    }
+    showTurn();
   }
 
   async function reveal(level) {
     const mine = session;
-    if (!mine.result) {
-      const wanted = 2 * settings.ahead;
-      const reply = await ask({
-        type: 'analyse', depth: wanted, ms: MAX_ANALYSE_MS,
-      });
-      if (!reply) return;
-      mine.result = { ...reply, wanted };
-      if (reply.fin) {
-        mine.panel.setStatus(reply.fin === 'mat' ? 'Échec et mat.' : 'Pat : partie nulle.');
-        return showButton();
-      }
-    }
-    if (level === 3 && !mine.result.reasons) {
-      const reply = await ask({ type: 'explain', move: mine.result.move, ms: EXPLAIN_MS });
-      if (!reply) return;
-      mine.result.reasons = reply.reasons;
-      mine.result.alternative = reply.alternative;
-      mine.result.line = reply.line;
+    const { fen } = mine.current;
+    // La page a pu changer sans que l'observateur ait encore réagi : relit avant d'afficher.
+    const latest = (await askPage())?.fen;
+    if (!allowed()) return checkUrl();
+    if (session !== mine || mine.current?.fen !== fen || mine.wanted < level || !available(level)) return;
+    if (latest && latest !== fen) {
+      setPosition(null);
+      return scheduleRefresh();
     }
     mine.level = level;
-    showTurn();
     showHint();
-    startDrawing();
+    showTurn();
+    track();
   }
 
   function showHint() {
     const { result, level, current, panel, opening } = session;
+    const { reasons, alternative } = result;
     const from = result.move.slice(0, 2);
     const piece = PIECES[current.board[squareIndex(from)]?.toLowerCase()];
-    panel.setScore(formatScore(result.score));
+    panel.setScore(Texts.formatScore(result.score));
     const lines = [];
-    if (level === 1) lines.push({ text: `Pièce à jouer : ${piece} en ${from}.` });
-    if (level >= 2) lines.push({ text: `Coup conseillé : ${result.san}` });
-    if (level === 3) {
-      for (const reason of result.reasons) lines.push({ text: reason.text });
+    if (reasons) lines.push({ text: Texts.idea(result), minor: level > IDEA });
+    if (level === PIECE) lines.push({ text: `Pièce à jouer : ${piece} en ${from}.` });
+    if (level >= MOVE) lines.push({ text: `Coup conseillé : ${result.san}`, strong: true });
+    if (level === REASONS) {
+      for (const reason of reasons) lines.push({ text: reason.text });
       const theory = opening?.moves.find((t) => t.move === result.move);
       if (theory) {
         lines.push({ text: `C’est un coup de théorie${theory.name ? ` : ${theory.name}` : ''}.` });
       }
-      if (result.reasons.length === 0 && !theory) {
+      if (reasons.length === 0 && !theory) {
         lines.push({
           text: 'Pas de raison tactique fiable à donner : ce coup sort simplement en tête du calcul.',
         });
       }
       lines.push({ minor: true, text: `Suite prévue : ${result.line.slice(0, 6).join(' ')}` });
-      if (result.alternative) {
-        const { san, score } = result.alternative;
-        lines.push({ minor: true, text: `Deuxième choix : ${san} (${formatScore(score)})` });
+      if (alternative) {
+        lines.push({
+          minor: true, text: `Deuxième choix : ${alternative.san} (${Texts.formatScore(alternative.score)})`,
+        });
       }
     }
-    lines.push({ minor: true, text: depthReached(result) });
+    lines.push({ minor: true, text: effort(result) });
     panel.setHint(lines);
   }
 
   /** Un mat ou un coup forcé arrêtent aussi la recherche plus tôt, sans que rien ne manque. */
-  function depthReached({ depth, wanted, ms }) {
-    const cut = depth < wanted && ms > 0.95 * MAX_ANALYSE_MS;
-    return cut
-      ? `Profondeur ${depth} sur ${wanted} : arrêt après ${MAX_ANALYSE_MS / 1000} s`
-      : `Profondeur ${depth}`;
-  }
-
-  /** Score du point de vue du joueur, en pions. */
-  function formatScore(score) {
-    if (score.mate !== undefined) {
-      return score.mate > 0 ? `mat en ${score.mate}` : `mat subi en ${-score.mate}`;
+  function effort({ depth, wanted, ms, partial, stopped }) {
+    const [seen, goal] = [movesOf(depth), movesOf(wanted)];
+    if (partial) return `Provisoire : ${seen} coups à l’avance sur ${goal}.`;
+    if (stopped && depth < wanted) return `Arrêté à ${seen} coups à l’avance sur ${goal}.`;
+    if (depth < wanted && ms > 0.95 * MAX_ANALYSE_MS) {
+      return `Arrêté après ${MAX_ANALYSE_MS / 1000} s : ${seen} coups à l’avance sur ${goal}.`;
     }
-    const pawns = (Math.abs(score.cp) / 100).toFixed(2).replace('.', ',');
-    return `${score.cp > 0 ? '+' : score.cp < 0 ? '−' : ''}${pawns}`;
+    const time = ms < 100 ? 'instantané' : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+    return `${Texts.plural(seen, 'coup')} à l’avance, ${time}.`;
   }
 
   const squareIndex = (name) => (Number(name[1]) - 1) * 8 + name.charCodeAt(0) - 97;
 
-  // --- Ouvertures ---
+  // --- Partie en cours : journal, ouverture, enregistrement ---
+
+  /** Ajoute la position au journal. Une suite différente de la partie connue en ouvre une autre. */
+  function record(position) {
+    const { journal, playingAs } = session;
+    const last = journal.last();
+    if (position.ply <= 3 && last > 3) session.sawStart = true;
+    const fresh = journal.add(position);
+    const rewound = fresh && position.ply <= last;
+    const otherSide = session.game.side !== undefined && session.game.side !== playingAs;
+    if ((rewound && session.sawStart) || otherSide) {
+      session.game = newGame();
+      session.finished = null;
+    } else if (rewound) {
+      // Coup repris : la fin de partie éventuelle n'a plus eu lieu.
+      session.game.result = null;
+      session.finished = null;
+    }
+    if (fresh) session.sawStart = false;
+    session.game.side = playingAs;
+    // Coup repris ou nouvelle partie : l'alerte parlait d'un coup qui n'existe plus.
+    if (fresh && !journal.verdict(session.alertPly)) session.panel.setAlert(null);
+    if (fresh) saveSoon();
+  }
+
+  function finish(fin) {
+    const { current, game } = session;
+    session.finished = current.fen;
+    game.result = { fin, ply: current.ply, winner: fin === 'mat' ? 3 - current.side : null };
+    saveSoon();
+  }
+
+  /** Partie en cours, au format du bilan. */
+  const liveGame = () => Object.assign(session.game, { side: session.playingAs, journal: session.journal });
+
+  /** Enregistre la partie dès que le joueur y a joué un coup. Panneau jamais ouvert : rien. */
+  function saveSoon() {
+    const mine = session;
+    clearTimeout(mine.saving);
+    mine.saving = setTimeout(() => {
+      if (!chrome.runtime?.id || session !== mine || !mine.ready || mine.journal.last() < mine.playingAs + 2) return;
+      store.save(toRecord(liveGame())).catch(() => {});
+    }, SAVE_MS);
+  }
+
+  /** Page rechargée en pleine partie : reprend celle qui était enregistrée, avec ses jugements. */
+  async function resume(position) {
+    const mine = session;
+    const [last] = await store.list();
+    if (session !== mine || !last || last.id === mine.game.id) return;
+    if (last.side !== mine.playingAs || Date.now() - last.date > RESUME_MS) return;
+    const saved = await store.load(last.id);
+    if (session !== mine || !saved) return;
+    const old = saved.positions.at(-1);
+    const known = [...mine.journal.before(Infinity)];
+    const at = (ply) => saved.positions.find((p) => p.ply === ply);
+    const start = (fen) => fen.split(' ').slice(0, 3).join(' ');
+    const agrees = known.every(({ ply, fen }) => !at(ply) || start(at(ply).fen) === start(fen));
+    if (!agrees || old.ply < 4) return;
+    // Partie finie : seule sa dernière position la désigne encore. Une autre peut commencer pareil.
+    if (saved.result && old.ply !== position.ply) return;
+    if (!at(position.ply)) {
+      // Des coups ont pu être joués pendant le rechargement : au plus un de chaque camp.
+      const reply = await send({ type: 'opening', fens: [old.fen, position.fen] });
+      if (session !== mine || !reply.ok || reply.played.length === 0) return;
+    }
+    const game = fromRecord(saved);
+    for (const entry of saved.positions) mine.journal.fill(entry);
+    for (const v of saved.verdicts) mine.journal.setVerdict(v.ply, v.to, v);
+    mine.game = { ...game, journal: mine.journal };
+    // Une fin de partie déjà vue l'a été pour l'ancienne : à inscrire dans celle-ci.
+    mine.finished = null;
+  }
 
   /** Demande au livre le nom, l'idée et la théorie de la position affichée. */
   async function readOpening() {
     const mine = session;
     const position = mine.current;
     if (!mine.panel.isOpen()) return;
+    // Rien ne mène ici : page rechargée, peut-être après un bref passage par la position de départ.
+    const linked = mine.journal.before(position.ply).some((old) => old.ply >= position.ply - 2);
+    if (position.ply > 3 && !linked) await resume(position);
+    if (session !== mine) return;
+    mine.ready = true;
+    // La position suivante a déjà lancé sa propre lecture.
+    if (mine.current !== position) return;
     // Arrivée en cours de partie : la liste de coups de la page donne le début.
     if (position.ply > 2 && mine.journal.before(position.ply).length === 0) {
       await recoverMoves();
@@ -503,93 +760,62 @@
     if (!allowed()) return checkUrl();
     if (session !== mine || mine.current !== position || !reply.ok) return;
     mine.opening = reply;
+    if (reply.name) mine.game.opening = { name: reply.name, code: reply.code };
+    if (reply.fin && mine.finished !== position.fen) {
+      halt();
+      finish(reply.fin);
+      showTurn();
+    }
+    showBar();
+    showMoves();
+    saveSoon();
+    work();
     if (!reply.name) return mine.panel.setOpening(null);
 
-    const lines = ideas(reply);
+    const lines = Texts.plans(reply, mine.playingAs);
     // Comme tout conseil : seulement quand c'est à toi de jouer.
     if (reply.inBook && reply.moves.length > 0 && position.side === mine.playingAs) {
-      lines.push({ text: `Coups de théorie : ${theoryList(reply.moves, true)}.` });
+      lines.push({ text: `Coups de théorie : ${Texts.theoryList(reply.moves)}.` });
     } else if (reply.inBook && reply.moves.length === 0) {
       lines.push({ minor: true, text: 'Fin de cette ligne dans le livre.' });
     } else if (reply.exit) {
-      lines.push({ minor: true, text: `${whoLeft(reply.exit)}.` });
+      lines.push({ minor: true, text: `${Texts.whoLeft(reply.exit, mine.playingAs)}.` });
     }
     mine.panel.setOpening({ name: reply.name, code: reply.code, lines });
   }
 
-  /** Plan de chaque camp, celui du joueur d'abord. */
-  function ideas({ idea, doubtful }) {
-    const [white, black] = idea.split(/ (?=Noirs : )/);
-    const [own, other] = session.playingAs === 1 ? [white, black] : [black, white];
-    const lines = [{ text: own }, { minor: true, text: other }];
-    if (doubtful) lines.push({ minor: true, text: 'Ouverture douteuse : le livre ne la conseille pas.' });
-    return lines;
-  }
-
-  function theoryList(moves, named) {
-    const shown = moves
-      .slice(0, THEORY_COUNT)
-      .map(({ san, name }) => (named && name ? `${san} (${name})` : san));
-    return shown.join(', ') + (moves.length > THEORY_COUNT ? '…' : '');
-  }
-
-  function whoLeft(exit) {
-    const { side, ply } = Position.parseFen(exit.fen);
-    const move = `${moveNumber(ply)} ${exit.playedSan}`;
-    if (exit.moves.length === 0) return `Le livre s’arrête avant ${move}`;
-    return side === session.playingAs
-      ? `Tu as quitté la théorie avec ${move}`
-      : `L’ordinateur a quitté la théorie avec ${move}`;
+  /** Coups joués, avec leur qualité si l'alerte est active : sinon, elle la révélerait. */
+  function showMoves() {
+    const { opening, journal, playingAs, panel } = session;
+    if (!opening) return;
+    const verdicts = journal.verdicts(playingAs);
+    const moves = Games.timeline({ side: playingAs, played: opening.played, verdicts });
+    panel.setMoves(moves.map(({ ply, san, side, class: quality }) => ({
+      ply, san, side, class: settings.alert || quality === 'theorie' ? quality : null,
+    })));
   }
 
   // --- Alerte et bilan : jugement des coups déjà joués ---
 
-  /**
-   * Juge un coup à la fois, le plus récent d'abord. Les indices passent avant : s'ils
-   * interrompent un jugement, il est repris plus tard.
-   */
-  async function judgeNext() {
+  /** Juge un coup du joueur. Interrompu par un indice, il sera repris. */
+  async function judge({ from, to }) {
     const mine = session;
-    if (!mine || mine.busy || mine.judging || !mine.playingAs || !mine.panel.isOpen()) return;
-    if (!settings.alert && mine.review !== 'analyse') return;
-    const waiting = mine.journal.pending(mine.playingAs);
-    const next = waiting.at(-1);
-    if (!next) {
-      if (mine.review === 'analyse') showReview();
-      return;
-    }
-    mine.judging = true;
-    showReviewProgress(waiting.length);
-    const { from, to } = next;
-    const reply = await send({
-      type: 'judge',
-      fen: from.fen,
-      after: to.fen,
-      history: historyBefore(from.ply),
-      ms: JUDGE_MS,
+    const reply = await run('judge', {
+      type: 'judge', fen: from.fen, after: to.fen, history: historyBefore(from.ply), ms: JUDGE_MS,
     });
-    if (session !== mine || !allowed()) return checkUrl();
-    mine.judging = false;
-    if (!reply.cancelled) {
-      // La position a pu être remplacée entre-temps (coup repris).
-      const current = mine.journal.get(from.ply)?.fen === from.fen && mine.journal.get(to.ply)?.fen === to.fen;
-      if (current) {
-        if (reply.ok && to.ply === from.ply + 2) {
-          const middle = Position.parseFen(reply.next);
-          if (middle) mine.journal.fill(middle);
-        }
-        mine.journal.setVerdict(from.ply, to.ply, reply.ok ? reply : { failed: true });
-        // Pas d'alerte pour les coups anciens jugés pendant un bilan.
-        const latest = to.ply >= mine.journal.last() - 1;
-        if (reply.ok && settings.alert && latest) showAlert(from.ply, reply);
-        if (reply.fin && mine.current?.fen === to.fen) {
-          mine.finished = to.fen;
-          showTurn();
-        }
-      }
+    if (!reply || reply.cancelled) return;
+    // La position a pu être remplacée entre-temps (coup repris).
+    const current = mine.journal.get(from.ply)?.fen === from.fen && mine.journal.get(to.ply)?.fen === to.fen;
+    if (current) {
+      applyVerdict(mine.journal, from, to, reply);
+      // Pas d'alerte pour les coups anciens jugés après coup.
+      if (reply.ok && settings.alert && to.ply >= mine.journal.last() - 1) showAlert(from.ply, reply);
+      showMoves();
+      showBar();
+      saveSoon();
     }
     showReviewButton();
-    if (!mine.busy) judgeNext();
+    work();
   }
 
   /** Prévient sans donner le meilleur coup : il reste au bilan, pour laisser chercher. */
@@ -599,47 +825,26 @@
     session.alertPly = ply;
     const move = `${moveNumber(ply)} ${verdict.playedSan}`;
     const lines = [];
-    if (serious) lines.push(`Chances de gain : ${chances(verdict)}.`);
+    if (serious) lines.push(`Chances de gain : ${Texts.chances(verdict.chances)}.`);
     if (verdict.missedMate) lines.push(`Il y avait un mat en ${verdict.missedMate}.`);
     if (serious && verdict.reply.length > 0) lines.push(`Réponse à craindre : ${verdict.reply[0]}.`);
     const title = serious ? (verdict.class === 'gaffe' ? 'Gaffe' : 'Erreur') : 'Mat manqué';
     session.panel.setAlert(`${title} : ${move}`, lines);
   }
 
-  function chances({ chances: [before, after] }) {
-    const percent = (x) => `${Math.round(100 * x)}\u00a0%`;
-    return `${percent(before)} → ${percent(after)}`;
-  }
-
   function showReviewButton() {
-    const { journal, playingAs, review, panel } = session;
-    if (review === 'analyse') return;
+    const { journal, playingAs, panel } = session;
     // Le joueur a joué au moins un coup, même si on ne l'a pas vu : la liste de coups de la
     // page permettra peut-être de le retrouver.
     panel.setReviewButton('Bilan de la partie', Boolean(playingAs) && journal.last() >= playingAs + 2);
   }
 
-  function showReviewProgress(left) {
-    if (session.review !== 'analyse') return;
-    const text = left > 1 ? `Bilan : encore ${left} coups…` : 'Bilan : dernier coup…';
-    session.panel.setReviewButton(text, false);
-  }
-
   async function openReview() {
     const mine = session;
-    if (!mine?.playingAs || mine.review) return;
-    mine.review = 'analyse';
-    showReviewProgress(mine.journal.pending(mine.playingAs).length);
+    if (!mine.playingAs || mine.review.isOpen() || mine.journal.last() < mine.playingAs + 2) return;
+    mine.panel.setReviewButton('Bilan…', false);
     await recoverMoves();
-    if (session === mine) judgeNext();
-  }
-
-  function closeReview() {
-    if (!session) return;
-    session.review = null;
-    session.goTo = null;
-    session.panel.setReview(null);
-    showReviewButton();
+    if (session === mine) mine.review.open(liveGame());
   }
 
   /**
@@ -663,118 +868,6 @@
     if (agrees) line.forEach((p) => mine.journal.fill(p));
   }
 
-  async function showReview() {
-    const mine = session;
-    mine.review = 'ouvert';
-    const verdicts = mine.journal.verdicts(mine.playingAs);
-    if (verdicts.length === 0) {
-      return mine.panel.setReview({
-        summary: 'Rien à juger',
-        title: 'Je n’ai pas vu tes coups, et la liste de la page est illisible.',
-      });
-    }
-    const count = (name) => verdicts.filter((v) => v.class === name).length;
-    const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
-    const book = count('theorie') > 0 ? ` (dont ${count('theorie')} de théorie)` : '';
-    const summary = `${plural(verdicts.length, 'coup')}${book} : ${plural(count('gaffe'), 'gaffe')}, `
-      + `${plural(count('erreur'), 'erreur')}, ${plural(count('imprecision'), 'imprécision')}`;
-
-    const fens = mine.journal.before(Infinity).map((old) => old.fen);
-    const opening = await send({ type: 'opening', fens });
-    if (!allowed()) return checkUrl();
-    if (session !== mine || mine.review !== 'ouvert') return;
-
-    /** Chaque page reçoit { summary, step, steps }, puis s'affiche. */
-    const pages = [];
-    if (opening.ok && (opening.name || opening.exit)) {
-      pages.push((base) => showOpeningPage(mine, opening, base));
-    }
-    const errors = worst(verdicts, REVIEW_COUNT);
-    for (const error of errors) pages.push((base) => showError(mine, error, base));
-    if (errors.length === 0) {
-      pages.push((base) => mine.panel.setReview({ ...base, title: 'Aucune faute relevée sur ces coups.' }));
-    }
-    const go = (step) => {
-      mine.shownError = null;
-      pages[step]?.({ summary, step, steps: pages.length });
-    };
-    mine.goTo = go;
-    go(0);
-  }
-
-  const arrowOf = (uci, bad = false) => ({
-    from: squareIndex(uci.slice(0, 2)), to: squareIndex(uci.slice(2, 4)), bad,
-  });
-
-  /** Première page du bilan : l'ouverture, et l'endroit où la partie a quitté le livre. */
-  function showOpeningPage(mine, opening, base) {
-    const { name, code, exit } = opening;
-    const plans = name ? ideas(opening) : [];
-    const lines = [];
-    const page = { ...base, title: name ? `Ouverture : ${name} (${code})` : 'Ouverture : hors du livre' };
-    if (!exit) {
-      lines.push({ text: 'Toute la partie est restée dans la théorie.' });
-      return mine.panel.setReview({ ...page, lines: [...lines, ...plans] });
-    }
-    const { board, ply, side } = Position.parseFen(exit.fen);
-    lines.push({ text: `${whoLeft(exit)}.` });
-    if (exit.moves.length > 0) {
-      lines.push({ text: `Le livre propose : ${theoryList(exit.moves, true)}.` });
-      const verdict = mine.journal.verdict(ply);
-      if (side === mine.playingAs && verdict?.class === 'bon') {
-        lines.push({ minor: true, text: `Ton coup reste bon : chances de gain ${chances(verdict)}.` });
-      }
-      Object.assign(page, {
-        board,
-        flipped: mine.playingAs === 2,
-        arrows: [arrowOf(exit.played, true), arrowOf(exit.moves[0].move)],
-        better: 'théorie',
-      });
-    }
-    mine.panel.setReview({ ...page, lines: [...lines, ...plans] });
-  }
-
-  const CLASS_NAMES = { gaffe: 'gaffe', erreur: 'erreur', imprecision: 'imprécision' };
-
-  /** Une faute du bilan. L'explication du meilleur coup est demandée à l'affichage. */
-  async function showError(mine, v, base) {
-    const { board } = Position.parseFen(v.fen);
-    const arrows = [arrowOf(v.played, true), arrowOf(v.best)];
-    const render = () => {
-      const lines = [{ text: `Chances de gain : ${chances(v)}` }];
-      if (v.reply.length > 0) lines.push({ text: `Puni par : ${v.reply.slice(0, 4).join(' ')}` });
-      if (v.missedMate) lines.push({ text: `Mat en ${v.missedMate} manqué.` });
-      lines.push({ text: `Mieux : ${v.bestSan}` });
-      for (const reason of v.reasons ?? []) lines.push({ text: reason.text });
-      if (!v.reasons) lines.push({ minor: true, text: 'Recherche de la raison…' });
-      lines.push({ minor: true, text: `Suite : ${v.line.slice(0, 6).join(' ')}` });
-      mine.panel.setReview({
-        ...base,
-        title: `${moveNumber(v.ply)} ${v.playedSan} : ${CLASS_NAMES[v.class]}`,
-        board,
-        flipped: mine.playingAs === 2,
-        arrows,
-        lines,
-      });
-    };
-    mine.shownError = v;
-    render();
-    if (v.reasons) return;
-    const reply = await send({
-      type: 'explain', fen: v.fen, history: historyBefore(v.ply), move: v.best, ms: JUDGE_MS,
-    });
-    // Remplacée par une autre demande : on réessaiera au prochain affichage.
-    if (reply.ok) v.reasons = reply.reasons;
-    const visible = session === mine && mine.review === 'ouvert' && mine.shownError === v;
-    if (!allowed()) return checkUrl();
-    if (visible) {
-      const missing = !v.reasons;
-      v.reasons ??= [];
-      render();
-      if (missing) delete v.reasons;
-    }
-  }
-
   // --- Dessin ---
 
   function flipped() {
@@ -791,42 +884,62 @@
     return Position.detectFlipped(pieces, rect.width / 8);
   }
 
-  /** Redessine et suit l'échiquier à chaque image, tant qu'un indice est affiché. */
-  function startDrawing() {
-    cancelAnimationFrame(session.frame);
-    let drawnFor = '';
+  /**
+   * Suit l'échiquier image par image pendant un court moment, puis s'arrête : au repos, rien
+   * n'est recalculé. Appelé à chaque signe de changement (défilement, taille, pièces, indice).
+   */
+  function track() {
+    if (!session || session.level < PIECE) return;
+    session.trackUntil = performance.now() + TRACK_MS;
+    if (session.frame) return;
     let frames = 0;
     const follow = () => {
       if (!session) return;
+      session.frame = 0;
       if (!allowed()) return deactivate();
-      const { board, level, result, panel } = session;
-      if (!board?.isConnected || level === 0) return stopDrawing();
-      const rect = board.getBoundingClientRect();
-      const visible = rect.width > 0 && rect.height > 0;
+      if (!session.board?.isConnected || session.level < PIECE) return stopDrawing();
+      const last = performance.now() >= session.trackUntil;
       // Le sens est relu plusieurs fois par seconde : retourner l'échiquier peut être animé.
-      if (visible && frames++ % 6 === 0) {
-        const side = flipped();
-        const key = side === null ? '' : `${level}|${side}`;
-        if (key !== drawnFor) {
-          drawnFor = key;
-          if (side === null) {
-            // Sens inconnu : une flèche fausse serait pire que pas de flèche.
-            panel.clearDrawing();
-          } else {
-            const center = (name) => Position.squareCenter(squareIndex(name), 1, side);
-            const to = level >= 2 ? center(result.move.slice(2, 4)) : null;
-            panel.draw(center(result.move.slice(0, 2)), to);
-          }
-        }
-      }
-      panel.moveBoard(visible && drawnFor ? rect : null);
-      session.frame = requestAnimationFrame(follow);
+      if (last || frames++ % 6 === 0) redraw();
+      placeDrawing();
+      if (!last) session.frame = requestAnimationFrame(follow);
     };
     follow();
   }
 
+  /** Redessine la flèche si l'indice, le coup ou le sens de l'échiquier ont changé. */
+  function redraw() {
+    const { level, result, panel, drawn } = session;
+    const side = flipped();
+    if (side === null) {
+      // Sens inconnu : une flèche fausse serait pire que pas de flèche.
+      if (drawn) panel.clearDrawing();
+      session.drawn = null;
+      return;
+    }
+    const shape = level >= MOVE ? result.move.slice(0, 4) : result.move.slice(0, 2);
+    if (drawn?.shape === shape && drawn.side === side) return;
+    const center = (name) => Position.squareCenter(squareIndex(name), 1, side);
+    panel.draw(center(shape.slice(0, 2)), shape.length > 2 ? center(shape.slice(2)) : null);
+    session.drawn = { shape, side, rect: null };
+  }
+
+  /** Cale le dessin sur l'échiquier. Renvoie `true` s'il a bougé. */
+  function placeDrawing() {
+    const { drawn, board, panel } = session;
+    if (!drawn) return false;
+    const { left, top, width, height } = board.getBoundingClientRect();
+    const rect = { left, top, width, height };
+    if (drawn.rect && Object.keys(rect).every((side) => rect[side] === drawn.rect[side])) return false;
+    drawn.rect = rect;
+    panel.moveBoard(width > 0 && height > 0 ? rect : null);
+    return true;
+  }
+
   function stopDrawing() {
     cancelAnimationFrame(session.frame);
+    session.frame = 0;
+    session.drawn = null;
     session.panel.clearDrawing();
   }
 
@@ -835,24 +948,34 @@
   function changeSettings(changes) {
     Object.assign(settings, changes);
     chrome.storage?.local.set({ settings }).catch(() => {});
-    if (changes.ahead && session?.current) {
+    if (!session?.current) return;
+    if (changes.ahead) {
       // Le conseil affiché venait d'une autre profondeur.
-      if (session.busy) cancelSearch();
+      if (['analyse', 'explain'].includes(session.job?.kind)) halt();
       resetAdvice();
       showTurn();
-      scheduleRefresh();
     }
-    if (changes.alwaysArrow) scheduleRefresh();
-    if (changes.alert === false) session?.panel.setAlert(null);
-    if (changes.alert) judgeNext();
+    if (changes.alert === false) session.panel.setAlert(null);
+    if (changes.alert) {
+      // Rattrape le dernier coup, déjà jugé ou non.
+      const [latest] = session.journal.verdicts(session.playingAs).slice(-1);
+      if (latest && latest.to >= session.journal.last() - 1) showAlert(latest.ply, latest);
+    }
+    if (changes.alert !== undefined) showMoves();
+    if (changes.bar !== undefined) showBar();
+    // Relit la position, puis reprend le calcul et la flèche automatique.
+    scheduleRefresh();
   }
 
   function cleanSettings(raw) {
     if (!raw || typeof raw !== 'object') return;
     if (Number.isInteger(raw.ahead) && raw.ahead >= 1 && raw.ahead <= 10) settings.ahead = raw.ahead;
+    if (THEMES.includes(raw.theme)) settings.theme = raw.theme;
+    if (globalThis.ChessCoachNotation.STYLES.includes(raw.notation)) settings.notation = raw.notation;
     settings.alwaysArrow = raw.alwaysArrow === true;
     settings.alert = raw.alert !== false;
     settings.opening = raw.opening === true;
+    settings.bar = raw.bar === true;
   }
 
   // --- Démarrage ---
@@ -864,6 +987,14 @@
   // Page ressortie du cache par « Précédent » : l'onglet a pu perdre son panneau entre-temps.
   addEventListener('pageshow', (event) => {
     if (event.persisted) notify({ type: 'panel', enabled: allowed() });
+  });
+  // Ce qui peut déplacer l'échiquier à l'écran. `capture` : un défilement ne remonte pas.
+  addEventListener('scroll', track, { capture: true, passive: true });
+  addEventListener('resize', track, { passive: true });
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || sender.tab || !session || !allowed()) return;
+    if (message?.type === 'progress') onProgress(message);
+    if (message?.type === 'command' && message.command === 'indice' && session.panel.isOpen()) nextHint();
   });
   const urlTimer = setInterval(checkUrl, URL_CHECK_MS);
   // Même onglet, page chargée d'un bloc : retire un panneau resté d'une partie précédente.

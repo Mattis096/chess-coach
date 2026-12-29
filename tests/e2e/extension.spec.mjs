@@ -22,6 +22,8 @@ const test = base.extend({
       channel: 'chromium',
       headless: true,
       viewport: { width: 1100, height: 720 },
+      // Sans transition : les captures et les positions sont celles de l'état final.
+      reducedMotion: 'reduce',
       args: [
         `--disable-extensions-except=${EXTENSION}`,
         `--load-extension=${EXTENSION}`,
@@ -60,9 +62,26 @@ const hint = (page) => ui(page, '#hint');
 const waiting = (page) => ui(page, '#waiting');
 const drawing = (page) => page.locator('#chess-coach svg.board');
 
-/** Coups vus à l'avance. À 10, une position riche occupe le moteur bien plus que 3 secondes. */
+const LABELS = ['Indice 1 : l’idée', 'Indice 2 : la pièce', 'Indice 3 : le coup', 'Indice 4 : pourquoi', 'Tout est affiché'];
+
+/** Demande les indices un à un, de `from` (déjà affiché) à `to`, et attend le dernier. */
+async function ask(page, to, from = 0) {
+  for (let level = from; level < to; level++) {
+    await expect(button(page)).toHaveText(LABELS[level], { timeout: 15000 });
+    await button(page).click();
+  }
+  await expect(button(page)).toHaveText(LABELS[to], { timeout: 15000 });
+}
+
+async function toggleSettings(page, open) {
+  if ((await ui(page, '#settings').isVisible()) !== open) await ui(page, '#open-settings').click();
+}
+
+/** Coups vus à l'avance. À 10, une position riche occupe le moteur plus d'une seconde. */
 async function lookAhead(page, moves) {
+  await toggleSettings(page, true);
   await ui(page, 'input[name=ahead]').fill(String(moves));
+  await toggleSettings(page, false);
 }
 
 /**
@@ -109,41 +128,67 @@ async function arrowSquares(page) {
     };
     const circle = root.querySelector('circle');
     if (circle) return { from: under(+circle.getAttribute('cx'), +circle.getAttribute('cy')) };
-    const line = root.querySelector('line');
+    const line = root.querySelector('polyline');
     if (!line) return null;
-    const [tip] = root.querySelector('polygon').getAttribute('points').split(' ');
-    const [x, y] = tip.split(',').map(Number);
-    return { from: under(+line.getAttribute('x1'), +line.getAttribute('y1')), to: under(x, y) };
+    const point = (node, i) => under(...node.getAttribute('points').split(' ').at(i).split(',').map(Number));
+    return { from: point(line, 0), to: point(root.querySelector('polygon'), 0) };
   });
 }
 
-test('indices graduels : pièce, puis coup, puis explication', async ({ page }) => {
+test('indices graduels : idée, pièce, coup, puis explication', async ({ page }) => {
   await open(page, { fen: FORK });
   await expect(status(page)).toHaveText('À toi de jouer.');
   await expect(hint(page)).toBeEmpty();
 
-  await button(page).click();
+  await ask(page, 1);
+  await expect(hint(page)).toContainText('Il y a une tactique à trouver.');
+  await expect(hint(page)).not.toContainText(/cavalier|d5|e7/);
+  // L'idée ne montre rien sur l'échiquier.
+  await expect(drawing(page)).toBeHidden();
+
+  await ask(page, 2, 1);
   await expect(hint(page)).toContainText('Pièce à jouer : cavalier en d5.');
   await expect(hint(page)).not.toContainText('Ce7');
-  expect(await arrowSquares(page)).toEqual({ from: 'd5' });
+  await expect.poll(() => arrowSquares(page)).toEqual({ from: 'd5' });
 
-  await button(page).click();
+  await ask(page, 3, 2);
   await expect(hint(page)).toContainText('Coup conseillé : Ce7+');
   await expect.poll(() => arrowSquares(page)).toEqual({ from: 'd5', to: 'e7' });
 
-  await button(page).click();
+  await ask(page, 4, 3);
   await expect(hint(page)).toContainText('Fourchette du cavalier');
   await expect(hint(page)).toContainText('Suite prévue : Ce7+');
   await expect(button(page)).toBeDisabled();
   mkdirSync(path('../captures'), { recursive: true });
   await page.screenshot({ path: path('../captures/indices-blancs.png') });
+  await page.panel.screenshot({ path: path('../captures/panneau.png') });
+});
+
+/** Points du trait de la flèche, en cases depuis le coin haut gauche. */
+const shaft = (page) => page.evaluate(() => document.querySelector('#chess-coach').shadowRoot
+  .querySelector('polyline')?.getAttribute('points').split(' ').map((p) => p.split(',').map(Number)) ?? []);
+
+test('flèche en L pour un cavalier, droite pour le reste', async ({ page }) => {
+  await open(page, { fen: FORK });
+  await ask(page, 3);
+  await expect.poll(() => arrowSquares(page)).toEqual({ from: 'd5', to: 'e7' });
+  // De d5 (3,5 ; 3,5) : deux cases vers le haut, puis une vers la droite.
+  const [start, corner, end] = await shaft(page);
+  expect(corner).toEqual([3.5, 1.5]);
+  expect(start[0]).toBe(3.5);
+  expect(end[1]).toBe(1.5);
+
+  await fake(page, 'set', { fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1' });
+  await expect(hint(page)).toBeEmpty();
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Td8#');
+  await expect.poll(async () => (await shaft(page)).length).toBe(2);
 });
 
 test('avec les noirs, échiquier retourné', async ({ page }) => {
   await open(page, { fen: BLACK_WINS_ROOK, playingAs: 2, flipped: true });
   await expect(status(page)).toHaveText('À toi de jouer.');
-  await button(page).click();
-  await button(page).click();
+  await ask(page, 3);
   await expect(hint(page)).toContainText('Coup conseillé : Cxe4');
   await expect.poll(() => arrowSquares(page)).toEqual({ from: 'c5', to: 'e4' });
   await page.screenshot({ path: path('../captures/indices-noirs.png') });
@@ -173,8 +218,7 @@ for (const url of ['/', '/play/online', '/game/live/1', '/game/daily/1', '/puzzl
 
 test('navigation interne vers une partie en direct : tout disparaît', async ({ page }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
-  await button(page).click();
+  await ask(page, 3);
   await expect(drawing(page)).toBeVisible();
   await fake(page, 'go', LIVE);
   await expect(host(page)).not.toBeAttached({ timeout: 500 });
@@ -218,14 +262,13 @@ test('position changée pendant le calcul : réponse périmée ignorée', async 
   await lookAhead(page, 6);
   await fake(page, 'set', { fen: FORK });
   await expect(status(page)).toHaveText('À toi de jouer.');
-  await button(page).click();
-  await expect(hint(page)).toContainText('cavalier en d5', { timeout: 6000 });
+  await ask(page, 2);
+  await expect(hint(page)).toContainText('cavalier en d5');
 });
 
 test('un nouveau coup efface la flèche', async ({ page }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
-  await button(page).click();
+  await ask(page, 3);
   await expect(drawing(page)).toBeVisible();
   await fake(page, 'set', { fen: START });
   await expect(drawing(page)).toBeHidden();
@@ -238,6 +281,7 @@ test('flèche automatique : désactivée par défaut, puis mémorisée', async (
   await expect(box).not.toBeChecked();
   await page.waitForTimeout(900);
   await expect(drawing(page)).toBeHidden();
+  await toggleSettings(page, true);
   await box.check();
   await expect(drawing(page)).toBeVisible();
   await expect.poll(() => arrowSquares(page)).toEqual({ from: 'd5', to: 'e7' });
@@ -250,8 +294,7 @@ test('flèche automatique : désactivée par défaut, puis mémorisée', async (
 
 test('la flèche suit l’échiquier : défilement et changement de taille', async ({ page }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
-  await button(page).click();
+  await ask(page, 3);
   for (const change of [
     () => scrollTo(0, 130),
     () => { document.querySelector('#zone').style.width = '320px'; },
@@ -264,8 +307,7 @@ test('la flèche suit l’échiquier : défilement et changement de taille', asy
 
 test('ne touche jamais à la partie et ne fait aucune requête réseau', async ({ page, context }) => {
   await open(page, { fen: FORK });
-  for (let i = 0; i < 3; i++) await button(page).click();
-  await expect(button(page)).toHaveText('Tout est affiché');
+  await ask(page, 4);
   const { input, calls } = await spy(page);
   expect(input).toEqual([]);
   expect(calls).toEqual([]);
@@ -275,8 +317,7 @@ test('ne touche jamais à la partie et ne fait aucune requête réseau', async (
 
 test('la flèche laisse passer les clics vers l’échiquier', async ({ page }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
-  await button(page).click();
+  await ask(page, 3);
   await expect(drawing(page)).toBeVisible();
   const box = await page.locator('wc-chess-board').boundingBox();
   await page.mouse.click(box.x + box.width * (4.5 / 8), box.y + box.height * (1.5 / 8));
@@ -317,19 +358,19 @@ test('repli : liste de coups, puis échiquier seul', async ({ page }) => {
   await fake(page, 'set', {});
   // Coups rejoués : le trait est connu, la position est sûre.
   await expect(status(page)).toHaveText('À toi de jouer.');
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('Pièce à jouer');
 
   // Liste illisible : on le dit, et le conseil reste possible à la demande.
   await fake(page, 'moves', ply('???'));
   await fake(page, 'set', {});
   await expect(status(page)).toContainText('Position incertaine');
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('Pièce à jouer');
 });
 
 test('en mode repli, un simple survol n’annule pas le calcul', async ({ page }) => {
-  await open(page, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' }, 9);
+  await open(page, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' }, 10);
   const ply = (san) => `<div class="node"><span class="node-highlight-content">${san}</span></div>`;
   await fake(page, 'moves', ply('e4') + ply('e5'));
   await fake(page, 'withoutGame');
@@ -342,7 +383,8 @@ test('en mode repli, un simple survol n’annule pas le calcul', async ({ page }
     await page.evaluate(() => document.querySelector('.piece').classList.toggle('hover'));
     await page.waitForTimeout(300);
   }
-  await expect(hint(page)).toContainText('Pièce à jouer', { timeout: 20000 });
+  await ask(page, 2, 1);
+  await expect(hint(page)).toContainText('Pièce à jouer');
 });
 
 test('l’historique de la partie est transmis, malgré une animation', async ({ page, context }) => {
@@ -360,14 +402,14 @@ test('l’historique de la partie est transmis, malgré une animation', async ({
   await expect(status(page)).toHaveText('Lecture de la position…');
   await fake(page, 'set', { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
   await expect(status(page)).toHaveText('À toi de jouer.');
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('Pièce à jouer');
   expect(await worker.evaluate(() => globalThis.seen)).toEqual([START, AFTER_E4]);
 });
 
 test('survit à l’arrêt du service worker', async ({ page, context }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('cavalier en d5');
 
   // Même effet que Chrome qui récupère la mémoire : arrêt par le protocole DevTools.
@@ -386,14 +428,13 @@ test('survit à l’arrêt du service worker', async ({ page, context }) => {
   await fake(page, 'set', { fen: BLACK_WINS_ROOK, playingAs: 2 });
   // Le statut a le même texte avant et après : c'est l'indice effacé qui marque le changement.
   await expect(hint(page)).toBeEmpty();
-  await expect(button(page)).toHaveText('Indice 1 : la pièce');
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('cavalier en c5');
 });
 
 test('recrée le document hors écran après sa fermeture', async ({ page, context }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('cavalier en d5');
   const [worker] = context.serviceWorkers();
   await worker.evaluate(() => chrome.offscreen.closeDocument());
@@ -401,15 +442,14 @@ test('recrée le document hors écran après sa fermeture', async ({ page, conte
 
   await fake(page, 'set', { fen: BLACK_WINS_ROOK, playingAs: 2 });
   await expect(hint(page)).toBeEmpty();
-  await expect(button(page)).toHaveText('Indice 1 : la pièce');
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('cavalier en c5');
 });
 
 // --- Alerte gaffe et bilan ---
 
 const alert = (page) => ui(page, '#alert');
-const review = (page) => ui(page, '#review');
+const review = (page) => ui(page, '#page');
 const reviewButton = (page) => ui(page, '#review-button');
 
 /** Mat du berger subi par les noirs : 1. e4 e5 2. Dh5 Cc6 3. Fc4 Cf6?? 4. Dxf7#. */
@@ -464,6 +504,7 @@ test('pas d’alerte pour un bon coup, ni pour ceux de l’ordinateur, ni si ell
   await page.waitForTimeout(1500);
   await expect(alert(page)).toBeHidden();
 
+  await toggleSettings(page, true);
   await ui(page, 'input[name=alert]').uncheck();
   await fake(page, 'set', { fen: SCHOLAR[3], playingAs: 2 });
   await playThrough(page, SCHOLAR.slice(3, 6), 2);
@@ -481,9 +522,8 @@ test('un indice demandé passe avant le jugement, qui reprend ensuite', async ({
   await open(page, { fen: before });
   await expect(status(page)).toHaveText('À toi de jouer.');
   await fake(page, 'set', { fen: after });
-  await expect(button(page)).toHaveText('Indice 1 : la pièce');
   await page.waitForTimeout(300);
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('Pièce à jouer');
   await expect(alert(page)).toContainText('Gaffe : 2. g4');
   await expect(hint(page)).toContainText('Pièce à jouer');
@@ -494,39 +534,197 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
   await expect(status(page)).toHaveText('À toi de jouer.');
   await playThrough(page, SCHOLAR.slice(1), 2);
   await reviewButton(page).click();
-  // Première page : l'ouverture, et qui a quitté la théorie.
+  // Vue d'ensemble : l'ouverture, et qui a quitté la théorie.
   await expect(review(page)).toContainText('Ouverture : Attaque Parham (C20)', { timeout: 15000 });
   await expect(review(page)).toContainText('L’ordinateur a quitté la théorie avec 2. Dh5.');
   await expect(review(page)).toContainText('Le livre propose : Cf3');
-  await expect(review(page)).toContainText('1 / 2');
-  await expect(ui(page, '.mini line')).toHaveCount(2);
-  // Page plus haute que la fenêtre : les boutons restent atteignables sans défiler.
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
+  await expect(ui(page, '.mini .arrow')).toHaveCount(2);
+  // Tous les coups des deux camps, avec leur qualité, et la courbe.
+  await expect(ui(page, '#page .move')).toHaveText(['…', 'e5', 'Dh5', 'Cc6', 'Fc4', 'Cf6??', 'Dxf7#']);
+  await expect(ui(page, '.chart .dot.gaffe')).toHaveCount(1);
   await expect(page.panel.getByRole('button', { name: 'Retour à la partie' })).toBeInViewport({ ratio: 1 });
   await page.panel.screenshot({ path: path('../captures/bilan-ouverture.png') });
-  await page.panel.getByRole('button', { name: 'Suivante' }).click();
+
+  await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
   await expect(review(page)).toContainText('3… Cf6 : gaffe');
-  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
+  await expect(review(page)).toContainText('En cause : mat laissé à l’adversaire.');
   await expect(review(page)).toContainText('Puni par : Dxf7#');
   await expect(review(page)).toContainText(/Mieux : (g6|De7|Df6)/);
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
   await expect(ui(page, '.mini path')).toHaveCount(32);
-  await expect(ui(page, '.mini line')).toHaveCount(2);
+  await expect(ui(page, '.mini .arrow')).toHaveCount(2);
+  await expect(ui(page, '.mini text')).toHaveCount(16);
   await page.panel.screenshot({ path: path('../captures/bilan.png') });
+  // Dans une fenêtre de 760 px, la raison du meilleur coup se lit sans défiler.
+  const reason = ui(page, '#page .lines p').filter({ hasText: /^Mieux/ }).locator('+ p');
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  const [low, foot] = [await reason.boundingBox(), await ui(page, '.foot').boundingBox()];
+  expect(low.y + low.height).toBeLessThanOrEqual(foot.y);
+  await expect(page.panel.getByRole('button', { name: 'Faute suivante' })).toBeDisabled();
+
+  // Un coup se choisit dans la liste, au clavier, ou sur la courbe.
+  await ui(page, '#page .move').nth(3).click();
+  await expect(ui(page, '#page .title')).toHaveText('2… Cc6 : bon coup');
+  await page.panel.keyboard.press('ArrowRight');
+  await expect(ui(page, '#page .title')).toContainText('3. Fc4');
+  const chart = await ui(page, '.chart').boundingBox();
+  await page.panel.mouse.move(chart.x + chart.width * 0.74, chart.y + 20);
+  await expect(ui(page, '.chart .tip')).toContainText('après 3… Cf6');
+  await page.panel.mouse.click(chart.x + chart.width * 0.74, chart.y + 20);
+  await expect(ui(page, '#page .title')).toHaveText('3… Cf6 : gaffe');
+
   await page.panel.getByRole('button', { name: 'Retour à la partie' }).click();
   await expect(review(page)).toBeHidden();
   await expect(reviewButton(page)).toBeEnabled();
 });
 
-test('bilan : retrouve les coups joués avant l’ouverture du panneau', async ({ page }) => {
-  await open(page, { fen: SCHOLAR[6], playingAs: 2, flipped: true });
-  const node = ([figurine, san]) =>
-    `<div class="node">${figurine && `<span data-figurine="${figurine}"></span>`}${san}</div>`;
-  const moves = [['', 'e4'], ['', 'e5'], ['Q', 'h5'], ['N', 'c6'], ['B', 'c4'], ['N', 'f6'], ['Q', 'xf7#']];
-  await fake(page, 'moves', moves.map(node).join(''));
+const node = ([figurine, san]) =>
+  `<div class="node">${figurine && `<span data-figurine="${figurine}"></span>`}${san}</div>`;
+const SCHOLAR_LIST = [['', 'e4'], ['', 'e5'], ['Q', 'h5'], ['N', 'c6'], ['B', 'c4'], ['N', 'f6'], ['Q', 'xf7#']]
+  .map(node).join('');
+
+/** Partie finie, perdue par une seule gaffe, avec son bilan ouvert. */
+async function openLostGame(page) {
+  await page.goto(BOT);
+  await fake(page, 'moves', SCHOLAR_LIST);
+  await fake(page, 'set', { fen: SCHOLAR[6], playingAs: 2, flipped: true });
+  await openPanel(page);
+  await expect(status(page)).toHaveText('Partie terminée.');
   await reviewButton(page).click();
-  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe', { timeout: 15000 });
-  await page.panel.getByRole('button', { name: 'Suivante' }).click();
+  await expect(review(page)).toContainText('1 gaffe', { timeout: 15000 });
+}
+
+test('bilan : retrouve les coups joués avant l’ouverture du panneau', async ({ page }) => {
+  await openLostGame(page);
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
+  await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
   await expect(review(page)).toContainText('3… Cf6 : gaffe');
+});
+
+test('bilan d’une vraie partie : la raison du meilleur coup se lit sans défiler', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Partie de l'Opéra, Morphy, 1858.
+  const sans = ('e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 '
+    + 'O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#').split(' ');
+  await page.goto(BOT);
+  await fake(page, 'moves', sans.map((s) => node(/^[NBRQK]/.test(s) ? [s[0], s.slice(1)] : ['', s])).join(''));
+  await fake(page, 'set', { fen: '1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17', playingAs: 2, flipped: true });
+  await openPanel(page);
+  await toggleSettings(page, true);
+  await ui(page, 'select[name=theme]').selectOption('sombre');
+  await toggleSettings(page, false);
+  await expect(status(page)).toHaveText('Partie terminée.');
+  await reviewButton(page).click();
+  await expect(review(page)).toContainText('Ouverture : Défense Philidor', { timeout: 40_000 });
+  await expect(ui(page, '#page .move')).toHaveCount(33);
+  await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
+  await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10_000 });
+  await page.panel.screenshot({ path: path('../captures/bilan-long.png') });
+  await expect(ui(page, '#page [aria-current]')).toBeInViewport({ ratio: 1 });
+  const text = await ui(page, '#page > .lines p').filter({ hasNotText: /^Suite/ }).last().boundingBox();
+  const foot = await ui(page, '.foot').boundingBox();
+  expect(text.y + text.height).toBeLessThanOrEqual(foot.y);
+});
+
+test('export PGN', async ({ page }) => {
+  await openLostGame(page);
+  const [file] = await Promise.all([
+    page.panel.waitForEvent('download'),
+    page.panel.getByRole('button', { name: 'PGN' }).click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^\d{4}-\d\d-\d\d-Wendy-BOT\.pgn$/);
+  const pgn = readFileSync(await file.path(), 'utf8');
+  expect(pgn).toContain('[White "Wendy-BOT"]');
+  expect(pgn).toContain('[Result "1-0"]');
+  expect(pgn.replace(/\s+/g, ' ')).toMatch(/1\. e4 e5 2\. Qh5 Nc6 3\. Bc4 Nf6 \$4 \{Mieux : .*\} 4\. Qxf7# 1-0/);
+});
+
+// --- Exercices et historique ---
+
+/** Joue un coup sur l'échiquier du panneau, par deux clics. Joueur noir : échiquier retourné. */
+async function playOnPanel(page, from, to) {
+  const box = await ui(page, '.play').boundingBox();
+  for (const square of [from, to]) {
+    const col = 7 - (square.charCodeAt(0) - 97);
+    const row = Number(square[1]) - 1;
+    await page.panel.mouse.click(box.x + ((col + 0.5) / 8) * box.width, box.y + ((row + 0.5) / 8) * box.height);
+  }
+}
+
+test('rejouer ses erreurs : essai raté, bon coup, puis explication', async ({ page }) => {
+  await openLostGame(page);
+  await page.panel.getByRole('button', { name: 'Rejouer mes erreurs' }).click();
+  await expect(review(page)).toContainText('Tu avais joué Cf6. Trouve mieux.');
+  // La réponse n'est pas donnée d'avance.
+  await expect(review(page)).not.toContainText('Mieux');
+  await page.panel.screenshot({ path: path('../captures/exercice.png') });
+
+  await playOnPanel(page, 'a7', 'a6');
+  await expect(review(page)).toContainText('a6 ne suffit pas', { timeout: 10000 });
+  await expect(review(page)).toContainText('Réponse : Dxf7#.');
+  await playOnPanel(page, 'g7', 'g6');
+  await expect(review(page)).toContainText(/g6 : (c’est le meilleur coup|bon coup aussi)\./, { timeout: 10000 });
+  await expect(review(page)).toContainText('Mieux :');
+  await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
+  await page.panel.getByRole('button', { name: 'Terminer' }).click();
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
+});
+
+test('historique : partie gardée, revue, rejouée, puis effacée', async ({ page }) => {
+  await openLostGame(page);
+  // Autre page, donc autre session : seul le stockage local relie les deux.
+  await page.goto(COMPUTER);
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await ui(page, '#open-history').click();
+  await expect(review(page)).toContainText('1 partie. Coups jugés : 3.');
+  await expect(ui(page, '.game')).toContainText('Wendy-BOT : perdue');
+  await expect(ui(page, '.game')).toContainText('Attaque Parham, avec les noirs');
+  await expect(ui(page, '.bars')).toContainText('mat laissé à l’adversaire');
+  await page.panel.screenshot({ path: path('../captures/historique.png') });
+
+  await ui(page, '.game').click();
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
+  await page.panel.getByRole('button', { name: 'Retour à l’historique' }).click();
+
+  // Trouvée du premier coup : elle ne revient plus.
+  await page.panel.getByRole('button', { name: 'Rejouer mes anciennes erreurs' }).click();
+  await playOnPanel(page, 'g7', 'g6');
+  await expect(review(page)).toContainText(/g6 : (c’est|bon)/, { timeout: 10000 });
+  await page.panel.getByRole('button', { name: 'Terminer' }).click();
+  await expect(page.panel.getByRole('button', { name: 'Rejouer mes anciennes erreurs' })).toBeDisabled();
+
+  await page.panel.getByRole('button', { name: 'Effacer tout l’historique' }).click();
+  await expect(ui(page, '.game')).toHaveCount(1);
+  await page.panel.getByRole('button', { name: 'Cliquer encore pour tout effacer' }).click();
+  await expect(review(page)).toContainText('Aucune partie enregistrée');
+  const [worker] = page.context().serviceWorkers();
+  const left = await worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)));
+  expect(left.filter((key) => key.startsWith('partie'))).toEqual([]);
+});
+
+test('page rechargée : même partie, sans nouveau jugement ni doublon', async ({ page }) => {
+  await open(page, { fen: SCHOLAR[0], playingAs: 2, flipped: true });
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await playThrough(page, SCHOLAR.slice(1, 6), 2);
+  await expect(ui(page, '#moves .mark.gaffe')).toHaveCount(1);
+  await page.waitForTimeout(600);
+  await page.reload();
+  // La fausse page repasse par la position de départ, avec les blancs.
+  await expect(ui(page, '#next')).toHaveText(LABELS[0]);
+  await fake(page, 'set', { fen: SCHOLAR[6], playingAs: 2, flipped: true });
+  await expect(ui(page, '#moves .move')).toHaveText(['…', 'e5', 'Dh5', 'Cc6', 'Fc4', 'Cf6??', 'Dxf7#']);
+  await page.waitForTimeout(600);
+  const [worker] = page.context().serviceWorkers();
+  const games = await worker.evaluate(async () => (await chrome.storage.local.get('parties')).parties);
+  expect(games.map((g) => [g.moves, g.result?.fin])).toEqual([[3, 'mat']]);
+
+  // Nouvelle partie qui commence par les mêmes coups : une autre entrée, la première est intacte.
+  await playThrough(page, [START, ...SCHOLAR.slice(0, 3)], 2);
+  await fake(page, 'set', { fen: 'rnbqkbnr/ppp2ppp/3p4/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 0 3' });
+  await expect(status(page)).toHaveText('Au tour de l’ordinateur.');
+  await expect.poll(() => worker.evaluate(async () =>
+    (await chrome.storage.local.get('parties')).parties.map((g) => g.result?.fin ?? null))).toEqual([null, 'mat']);
 });
 
 test('alerte et bilan disparaissent hors de la page autorisée', async ({ page }) => {
@@ -552,21 +750,118 @@ test('curseur : coups à l’avance, respectés et retenus', async ({ page }) =>
   await fake(page, 'set', { fen: FORK });
   await openPanel(page);
   await expect(ui(page, '#ahead-text')).toHaveText('8 coups');
-  await expect(ui(page, '#effort')).toContainText('Profondeur 16');
+  await expect(ui(page, '#effort')).toContainText('moins d’une seconde');
 
   await lookAhead(page, 5);
   await expect(ui(page, '#ahead-text')).toHaveText('5 coups');
-  await button(page).click();
-  await expect(hint(page)).toContainText('Profondeur 10');
+  await ask(page, 1);
+  await expect(hint(page)).toContainText('5 coups à l’avance');
   // Autre profondeur : l'ancien conseil s'efface, le suivant la respecte.
   await lookAhead(page, 6);
   await expect(hint(page)).toBeEmpty();
-  await button(page).click();
-  await expect(hint(page)).toContainText('Profondeur 12');
-  await page.panel.screenshot({ path: path('../captures/panneau.png') });
+  await ask(page, 1);
+  await expect(hint(page)).toContainText('6 coups à l’avance');
+
+  // Les préréglages déplacent le même curseur.
+  await toggleSettings(page, true);
+  await page.panel.getByRole('radio', { name: 'Rapide' }).check();
+  await expect(ui(page, '#ahead-text')).toHaveText('5 coups');
+  await expect(ui(page, '#pace input[value="5"]')).toBeChecked();
+  await page.panel.screenshot({ path: path('../captures/reglages.png') });
 
   await page.reload();
-  await expect(ui(page, '#ahead-text')).toHaveText('6 coups');
+  await expect(ui(page, '#ahead-text')).toHaveText('5 coups');
+});
+
+test('calcul d’avance : muet, puis indice immédiat', async ({ page, context }) => {
+  await open(page, { fen: FORK });
+  const [worker] = context.serviceWorkers();
+  await worker.evaluate(() => {
+    globalThis.asked = [];
+    chrome.runtime.onMessage.addListener((m) => { globalThis.asked.push(m.type); return false; });
+  });
+  await fake(page, 'set', { fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1' });
+  await expect.poll(() => worker.evaluate(() => globalThis.asked.filter((t) => t === 'explain').length)).toBe(1);
+  await page.waitForTimeout(1500);
+  // Rien ne trahit que la réponse est prête.
+  await expect(hint(page)).toBeEmpty();
+  await expect(drawing(page)).toBeHidden();
+  await expect(ui(page, '#score')).toBeEmpty();
+  await expect(ui(page, '#progress')).toBeHidden();
+  await expect(status(page)).toHaveText('À toi de jouer.');
+
+  await ask(page, 4);
+  await expect(hint(page)).toContainText('Td8#');
+  expect(await worker.evaluate(() => globalThis.asked.filter((t) => t === 'analyse' || t === 'explain')))
+    .toEqual(['analyse', 'explain']);
+});
+
+test('« Arrêter » garde ce qui est déjà trouvé', async ({ page }) => {
+  await open(page, { fen: COMPLEX }, 10);
+  // Condition de l'arrêt sans tuer le moteur : mémoire partagée permise aux pages de l'extension.
+  expect(await page.panel.evaluate(() => globalThis.crossOriginIsolated)).toBe(true);
+  await button(page).click();
+  await expect(ui(page, '#stop')).toBeVisible();
+  await expect(ui(page, '#progress small')).toHaveText(/coups vus sur 10|Recherche des raisons…/);
+  await ui(page, '#stop').click();
+  await ask(page, 2, 1);
+  await expect(hint(page)).toContainText('Pièce à jouer');
+  await expect(hint(page)).toContainText(/Arrêté à \d+ coups? à l’avance sur 10\./);
+  await expect(ui(page, '#stop')).toBeHidden();
+  // Le même moteur continue pour la suite.
+  await ask(page, 4, 2);
+  await expect(hint(page)).toContainText('Suite prévue');
+});
+
+test('barre d’évaluation : en option, vue du joueur', async ({ page }) => {
+  await open(page, { fen: SCHOLAR[4], playingAs: 2, flipped: true });
+  await expect(ui(page, '#bar')).toBeHidden();
+  await toggleSettings(page, true);
+  await ui(page, 'input[name=bar]').check();
+  await expect(ui(page, '#bar b')).toHaveText(/^\d+\s%$/, { timeout: 10000 });
+  await toggleSettings(page, false);
+  // Mat du berger laissé possible : la barre s'effondre dès que le coup est jugé.
+  await fake(page, 'set', { fen: SCHOLAR[5] });
+  await expect(ui(page, '#bar b')).toHaveText(/^0\s%$/, { timeout: 10000 });
+  await fake(page, 'set', { fen: SCHOLAR[6] });
+  await expect(status(page)).toHaveText('Partie terminée.');
+  await expect(ui(page, '#bar b')).toHaveText(/^0\s%$/);
+});
+
+test('notation et thème', async ({ page }) => {
+  await open(page, { fen: FORK });
+  await ask(page, 3);
+  await toggleSettings(page, true);
+  await ui(page, 'select[name=notation]').selectOption('en');
+  await expect(hint(page)).toContainText('Coup conseillé : Ne7+');
+  await ui(page, 'select[name=notation]').selectOption('figurines');
+  await expect(hint(page)).toContainText('♘\uFE0Ee7+');
+  const color = () => page.panel.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await ui(page, 'select[name=theme]').selectOption('clair');
+  await expect.poll(color).toBe('rgb(250, 248, 244)');
+  await page.panel.screenshot({ path: path('../captures/theme-clair.png') });
+  await ui(page, 'select[name=theme]').selectOption('sombre');
+  await expect.poll(color).toBe('rgb(38, 36, 33)');
+});
+
+test('raccourcis clavier du panneau', async ({ page }) => {
+  await open(page, { fen: FORK });
+  await expect(button(page)).toHaveText(LABELS[0]);
+  await page.panel.keyboard.press('i');
+  await expect(button(page)).toHaveText(LABELS[1], { timeout: 15000 });
+  await page.panel.keyboard.press('h');
+  await expect(ui(page, '#page')).toContainText('Historique');
+  await page.panel.keyboard.press('Escape');
+  await expect(ui(page, '#page')).toBeHidden();
+  await page.panel.keyboard.press('r');
+  await expect(ui(page, '#settings')).toBeVisible();
+  // Dans un champ, une lettre reste une lettre.
+  await ui(page, 'select[name=theme]').focus();
+  await page.panel.keyboard.press('i');
+  await page.waitForTimeout(300);
+  await page.panel.keyboard.press('Escape');
+  await expect(ui(page, '#settings')).toBeHidden();
+  await expect(button(page)).toHaveText(LABELS[1]);
 });
 
 // --- Panneau latéral ---
@@ -600,7 +895,7 @@ test('le vrai panneau de Chrome s’ouvre au clic et disparaît hors liste blanc
 
 test('choisir un bot ne coupe rien, une page chargée en direct si', async ({ page }) => {
   await open(page, { fen: FORK });
-  await button(page).click();
+  await ask(page, 2);
   await expect(hint(page)).toContainText('cavalier en d5');
   await fake(page, 'go', '/play/computer/Wendy-BOT');
   await page.waitForTimeout(700);
@@ -620,7 +915,7 @@ test('choisir un bot ne coupe rien, une page chargée en direct si', async ({ pa
 
 test('panneau fermé : flèche retirée, aucun calcul, et l’onglet revient', async ({ page }) => {
   await open(page, { fen: SCHOLAR[4], playingAs: 2, flipped: true });
-  await button(page).click();
+  await ask(page, 2);
   await expect(drawing(page)).toBeVisible({ timeout: 10000 });
   const [worker] = page.context().serviceWorkers();
   await page.panel.close();
@@ -697,12 +992,9 @@ test('ouverture : joueur noir, et liste de coups en cours de partie', async ({ p
   await expect(opening(page)).toContainText('L’ordinateur a quitté la théorie avec 3. a4.');
 });
 
-test('indice 3 : signale un coup de théorie', async ({ page }) => {
+test('indice 4 : signale un coup de théorie', async ({ page }) => {
   await open(page, { fen: 'rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2', playingAs: 2 });
-  for (const label of ['Indice 1 : la pièce', 'Indice 2 : le coup', 'Indice 3 : pourquoi']) {
-    await expect(button(page)).toHaveText(label, { timeout: 10000 });
-    await button(page).click();
-  }
+  await ask(page, 4);
   await expect(hint(page)).toContainText('Suite prévue', { timeout: 10000 });
   const text = await hint(page).innerText();
   if (text.includes('Coup conseillé : d5')) {

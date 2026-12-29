@@ -3,16 +3,34 @@
 Extension Chrome personnelle : des indices graduels contre l'ordinateur sur chess.com, calculés en
 local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly.
 
-- **Indices** : la pièce, puis le coup, puis la raison.
+- **Indices** : l'idée (« il y a une tactique à trouver »), puis la pièce, le coup, et la raison.
 - **Alerte gaffe** : après ton coup, s'il coûte cher, avec la réponse à craindre. Elle ne donne pas le
   bon coup.
 - **Ouvertures** : nom, idée des deux camps et coups de théorie, dans une section fermée par défaut.
-- **Bilan** : l'ouverture et l'endroit où la partie a quitté la théorie, puis tes trois plus grosses
-  erreurs, le meilleur coup et pourquoi, sur un petit échiquier.
+- **Bilan** : la courbe de tes chances de gain, tous les coups avec leur qualité, et pour chaque faute
+  sa cause, le meilleur coup et pourquoi. Export au format PGN.
+- **Exercices** : tes erreurs à rejouer sur le petit échiquier, avant de voir la réponse.
+- **Historique** : tes parties, tes fautes les plus fréquentes et ta progression.
+- **En option** : barre d'évaluation, flèche permanente, thème clair ou sombre, notation française,
+  anglaise ou figurines.
 
 Tout s'affiche dans le panneau latéral de Chrome, ouvert par l'icône de l'extension ou par l'onglet
-orange au bord de la page. Panneau fermé, rien n'est calculé. Le curseur « Voir à l'avance » règle la
-profondeur, de 1 à 10 coups de chaque camp.
+orange au bord de la page. Panneau fermé, rien n'est calculé. Panneau ouvert, l'indice se prépare dès
+que c'est ton tour, sans rien montrer avant que tu le demandes. Les réglages choisissent entre une
+analyse rapide, équilibrée ou profonde, ou au coup près, de 1 à 10 coups de chaque camp.
+
+| Touche | Dans le panneau |
+|---|---|
+| `I`, `S` | indice suivant, arrêter le calcul |
+| `B`, `H`, `R` | bilan, historique, réglages |
+| `←` `→`, `F` | dans le bilan : coup voisin, faute suivante |
+| `Échap` | retour |
+
+Depuis la page : `Alt+Maj+C` ouvre le panneau, `Alt+Maj+I` demande un indice. Ces deux-là se changent
+dans `chrome://extensions/shortcuts`.
+
+Les parties sont gardées dans le stockage local de l'extension, sur cet ordinateur seulement : les 200
+dernières, à partir de l'ouverture du panneau. L'historique permet d'en effacer une, ou toutes.
 
 Elle ne s'active que sur `https://www.chess.com/play/computer` et la page d'un bot
 (`/play/computer/<bot>`). Ailleurs, elle compare l'URL et ne
@@ -29,9 +47,16 @@ cargo build --release
 target/release/chess-coach perft-suite     # règles, positions de référence
 target/release/chess-coach bench           # signature de nœuds et vitesse
 target/release/chess-coach                 # mode UCI
+node outils/mesurer-durees.mjs             # durées du curseur dans Chromium, après npm run build
 ```
 
-## Charger l'extension depuis Windows
+## Charger l'extension
+
+Sous Linux ou macOS : `npm run build`, puis `chrome://extensions`, **Mode développeur**, **Charger
+l'extension non empaquetée**, et choisis le dossier `extension/`. Après chaque reconstruction, clique
+sur ↻ puis recharge l'onglet chess.com.
+
+Depuis Windows avec WSL :
 
 1. `npm run build`, puis `npm run windows` : copie l'extension dans
    `C:\Users\<toi>\chess-coach-extension`.
@@ -47,7 +72,6 @@ lit alors les fichiers à travers WSL, qui doit rester démarré. Je n’ai pas 
 
 | Dossier | Rôle |
 |---|---|
-node outils/mesurer-durees.mjs             # durées du curseur dans Chromium, après npm run build
 | `engine/` | Règles, recherche, évaluation, explications, jugement des coups, livre d'ouvertures. Aucune dépendance. |
 | `cli/` | UCI, perft, bench, ouvertures de test. |
 | `wasm/` | Bindings, échanges en JSON. |
@@ -58,6 +82,19 @@ node outils/mesurer-durees.mjs             # durées du curseur dans Chromium, a
 
 Trajet d'une analyse : `page.js` (monde MAIN, lit le FEN) → `content.js` → `background.js` →
 `offscreen.js` → `worker.js` (WASM), puis retour. L'URL est contrôlée dans les trois premiers.
+
+Une seule recherche tourne à la fois. `content.js` choisit la suivante, dans l'ordre : le bilan,
+l'indice demandé, le dernier coup joué, l'indice préparé d'avance, puis les coups plus anciens. Pour
+l'interrompre, `offscreen.js` lève un drapeau en mémoire partagée, que le moteur consulte toutes les
+1 024 positions : ni le moteur ni sa table ne sont perdus.
+
+| Fichiers de `extension/` | Rôle |
+|---|---|
+| `content.js`, `journal.js`, `position.js` | Partie en cours, calculs à lancer, lecture de l'échiquier. |
+| `review.js`, `games.js`, `store.js` | Bilan, exercices, statistiques, PGN, stockage local. |
+| `panel.js`, `overlay.js`, `draw.js` | État envoyé au panneau, flèche sur l'échiquier, petit échiquier. |
+| `sidepanel.*`, `pages.js`, `charts.js` | Le panneau : jeu et réglages, pages, courbes. |
+| `texts.js`, `notation.js` | Phrases et notation des coups. |
 
 ## Comment un coup est jugé
 
@@ -70,6 +107,10 @@ de plus. La courbe score → chances vient des résultats du moteur contre lui-m
 | 25 points ou plus | gaffe | oui |
 | 15 à 25 | erreur | oui |
 | 8 à 15 | imprécision | non, sauf mat manqué |
+
+Chaque faute reçoit une cause, lue dans les variantes calculées et jamais devinée : mat laissé, mat
+manqué, pièce en prise, tactique subie, gain manqué, ou perte de position faute de mieux. L'historique
+compte ces causes.
 
 Un indice demandé passe toujours avant un jugement, qui reprend ensuite.
 
@@ -108,10 +149,6 @@ outils/sprt.py Lmr        # une technique, le reste étant actif
 
 Une nouvelle technique se branche avec un interrupteur dans `Features` (recherche) ou `Terms`
 (évaluation), puis son nom dans `toggles` (`cli/src/uci.rs`) et `CHAIN` (`outils/sprt.py`).
-
-Chaque faute reçoit une cause, lue dans les variantes calculées et jamais devinée : mat laissé, mat
-manqué, pièce en prise, tactique subie, gain manqué, ou perte de position faute de mieux. L'historique
-compte ces causes.
 
 Résultats mesurés le 29 décembre 2026, contre le même moteur sans la technique (tc 1+0.01, SPRT nElo
 [0, 10]) :
