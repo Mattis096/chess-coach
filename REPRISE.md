@@ -23,7 +23,7 @@ En cours, le 29 décembre au soir : **seconde génération** avec le réseau `h1
 | Où | Fichiers | Graine | Fin |
 |---|---|---|---|
 | homelab | `~/chess-coach-donnees/h2-*.bin`, journal `h2.log` | 400 | arrêt automatique à 22 h |
-| PC | `entrainement/donnees/h2pc-*.bin`, journal `h2pc.log` | 500 | à 60 M de positions |
+| PC | `entrainement/donnees/h2pc-*.bin`, journal `h2pc.log` | 500 | en pause vers 9 M : elle faisait ramer les parties |
 
 ## Installer sur ce PC
 
@@ -86,5 +86,7 @@ Ensuite `npm run build`, `npm test`, puis `npm run windows` et le chargement dan
 - Tout changement de force passe par un SPRT. Aucun Elo ni nœuds/s annoncé sans mesure.
 - Dépôt GitHub privé, rien sur le Chrome Web Store. Commits en français, sans attribution.
 - Réponses et commentaires en français. Enchaîner les étapes, tester en route, bilan à la fin.
+- Aucun calcul lourd sur le PC (génération, entraînement, SPRT) pendant que le joueur l'utilise, même en
+  priorité minimale : demander avant.
 - Homelab dans une chambre : pas de calcul lourd la nuit. Pas de carte graphique, l'entraînement se fait
   sur processeur.
