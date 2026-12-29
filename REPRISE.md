@@ -5,7 +5,7 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (46 tests Rust, 25 Node, 38 dans Chromium, tous verts au moment du commit) :
+Fait et testé (53 tests Rust, 25 Node, 38 dans Chromium, tous verts au moment du commit) :
 
 - moteur, indices graduels, alerte gaffe, bilan des trois erreurs, 210 ouvertures ;
 - extension active sur `/play/computer/<bot>` (elle disparaissait dès le choix d'un bot) ;
