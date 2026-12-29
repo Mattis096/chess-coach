@@ -5,24 +5,25 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (53 tests Rust, 25 Node, 38 dans Chromium, tous verts au moment du commit) :
+Fait et testé (54 tests Rust, 40 Node, 49 dans Chromium, tous verts au moment du commit) :
 
-- moteur, indices graduels, alerte gaffe, bilan des trois erreurs, 210 ouvertures ;
-- extension active sur `/play/computer/<bot>` (elle disparaissait dès le choix d'un bot) ;
-- interface dans le panneau latéral de Chrome, à droite, sur toute la hauteur ;
-- curseur « Voir à l'avance » (1 à 10 coups, soit une profondeur de 2 à 20) à la place du temps de
-  réflexion. Garde-fou : arrêt à 30 s, et la profondeur atteinte est alors affichée.
+- moteur avec le réseau `h1`, accepté au SPRT contre l'évaluation classique et contre `inter` ;
+- quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
+- alerte gaffe, bilan complet avec courbe, exercices, historique local, export PGN, 210 ouvertures ;
+- panneau latéral : réglages, thème, notation, barre d'évaluation, raccourcis clavier ;
+- flèches de cavalier en L, comme sur chess.com.
 
-En cours :
+Le cahier des charges ne limite plus les fonctions : tout ce qui améliore l'extension est bienvenu. Les
+règles de sécurité en bas de cette note, elles, ne bougent pas.
 
-- **Réseau NNUE.** `engine/reseaux/reseau.nnue` est vide, donc le moteur livré utilise encore
-  l'évaluation classique. `entrainement/reseaux/inter.nnue`, entraîné sur 5,66 M positions, la bat déjà
-  (+82,89 ± 28,79 Elo, 410 parties, tc 1+0.01). Il plafonne dès l'époque 4 : ce sont les données qui
-  manquent.
-- **Positions.** Le homelab en génère 12 M seul, sans dépendre d'un PC (7,7 M à 16 h 30, fin prévue vers
-  17 h, arrêt forcé à 22 h). Fichiers : `~/chess-coach-donnees/h1-*.bin`, journal `h1.log`.
-- **`Iir`.** Rejeté (−9,45 ± 11,94), mais avec 130 pertes au temps causées par des tests lancés en
-  parallèle. Revanche interrompue par le changement de PC, sans résultat. Désactivé en attendant.
+`Iir` a été rejoué au calme : −1,65 ± 8,12 Elo sur 4 000 parties. Il reste désactivé.
+
+En cours, le 29 décembre au soir : **seconde génération** avec le réseau `h1`, 1 000 nœuds par coup.
+
+| Où | Fichiers | Graine | Fin |
+|---|---|---|---|
+| homelab | `~/chess-coach-donnees/h2-*.bin`, journal `h2.log` | 400 | arrêt automatique à 22 h |
+| PC | `entrainement/donnees/h2pc-*.bin`, journal `h2pc.log` | 500 | à 60 M de positions |
 
 ## Installer sur ce PC
 
@@ -39,36 +40,35 @@ Ensuite `npm run build`, `npm test`, puis `npm run windows` et le chargement dan
 
 ## Suite, dans l'ordre
 
-1. Récupérer les positions, quand `h1.log` se termine par « fini » :
+1. Récupérer les positions, quand `h2.log` se termine par « fini » :
 
    ```bash
-   mkdir -p entrainement/donnees
-   scp 'homelab:chess-coach-donnees/h1-*.bin' entrainement/donnees/
-   ssh homelab 'cd chess-coach-donnees && sha256sum h1-*.bin'   # comparer avec la copie
+   scp 'homelab:chess-coach-donnees/h2-*.bin' entrainement/donnees/
+   ssh homelab 'cd chess-coach-donnees && sha256sum h2-*.bin'   # comparer avec la copie
    ```
 
-2. Entraîner, puis comparer à l'évaluation classique et à `inter.nnue` :
+2. Entraîner, puis comparer au réseau livré, sans rien lancer à côté :
 
    ```bash
-   cargo build --release
-   target/release/entrainement bilan entrainement/donnees/h1-*.bin
-   target/release/entrainement entrainer h1.nnue entrainement/donnees/h1-*.bin --lot 16384 --pas 0.002
-   outils/sprt.py --reseau h1.nnue
-   outils/sprt.py --reseau h1.nnue --contre entrainement/reseaux/inter.nnue
+   target/release/entrainement bilan entrainement/donnees/h2*.bin
+   target/release/entrainement entrainer h2.nnue entrainement/donnees/h[12]*.bin --lot 16384 --pas 0.002
+   outils/sprt.py --reseau h2.nnue --contre engine/reseaux/reseau.nnue
    ```
 
-3. Copier le gagnant dans `engine/reseaux/reseau.nnue`, reconstruire natif et WASM, relancer tous les
-   tests. Revoir l'échelle score → chances de gain dans `engine/src/judge.rs` et compléter `README.md`.
-4. Rejouer `outils/sprt.py Iir --sans ContinuationHistory`, sans rien lancer à côté.
-5. Seconde génération avec le réseau et une autre graine. Cible du cahier des charges : environ 100 M.
-6. Bilan final : résultats mesurés, et ce qui n'a pas été testé.
+3. Accepté : copier dans `engine/reseaux/reseau.nnue`, reconstruire natif et WASM, relancer tous les
+   tests et la relecture du livre, mesurer les durées (`outils/mesurer-durees.mjs`), compléter
+   `README.md`. Le `bilan` donne aussi l'échelle score → chances de gain : `WIN_SCALE` dans
+   `engine/src/judge.rs`.
+4. Passer `docs/verifications.md` en revue sur le vrai chess.com.
 
 ## Pas vérifié
 
-- Le panneau latéral et le curseur sur le vrai chess.com : seulement sur la fausse page locale.
-- L'adresse en fin de partie. Si elle quitte `/play/computer`, le bilan disparaît avec le panneau.
-- Les durées affichées sous le curseur : nœuds mesurés jusqu'à 9 coups, convertis en supposant 500 000
-  nœuds/s en WASM. La valeur pour 10 coups est extrapolée. À mesurer dans le navigateur.
+- Tout ce qui dépend du vrai chess.com : panneau, flèche, reprise après rechargement. Les tests passent
+  sur la fausse page locale seulement. Liste dans `docs/verifications.md`.
+- L'adresse en fin de partie. Si elle quitte `/play/computer`, le bilan disparaît avec le panneau, mais
+  la partie reste dans l'historique.
+- Les raccourcis `Alt+Maj+C` et `Alt+Maj+I`, qui passent par Chrome lui-même.
+- Les durées affichées sous le curseur viennent d'un Core Ultra 5 125U : ailleurs, elles changent.
 
 ## Règles du projet
 
