@@ -13,13 +13,17 @@
   const PAGE_TIMEOUT_MS = 400;
   /** Relectures tant que les pièces affichées ne correspondent pas au FEN. */
   const MISMATCH_RETRIES = 6;
+  /** Garde-fou : au-delà, l'analyse s'arrête et annonce la profondeur vraiment atteinte. */
+  const MAX_ANALYSE_MS = 30_000;
+  /** Temps pour chercher les raisons d'un coup déjà trouvé. */
+  const EXPLAIN_MS = 2000;
   /** Temps pour juger un coup déjà joué, en arrière-plan. */
   const JUDGE_MS = 1000;
   const REVIEW_COUNT = 3;
   /** Coups de théorie affichés au plus : les premiers sont les plus représentés du livre. */
   const THEORY_COUNT = 5;
   const DEFAULTS = {
-    seconds: 2, alwaysArrow: false, alert: true, opening: false, collapsed: false, x: null, y: null,
+    ahead: 8, alwaysArrow: false, alert: true, opening: false,
   };
   const PIECES = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
 
@@ -49,9 +53,13 @@
   function activate() {
     session = {
       panel: createPanel(settings, {
+        open: onPanelOpen,
+        close: onPanelClose,
+        openPanel: () => notify({ type: 'open-panel' }),
         hint: nextHint,
         review: openReview,
         closeReview,
+        go: (step) => session?.goTo?.(step),
         settings: changeSettings,
       }),
       board: null,
@@ -80,10 +88,34 @@
       result: null,
       busy: false,
     };
+    notify({ type: 'panel', enabled: true });
     session.panel.setStatus('Recherche de l’échiquier…');
     session.panel.setButton('Indice', false);
     showReviewButton();
     bindBoard();
+  }
+
+  /** Message sans réponse au service worker. */
+  function notify(message) {
+    // Extension rechargée : ce script est orphelin, `sendMessage` lèverait une erreur.
+    if (!chrome.runtime?.id) return;
+    chrome.runtime.sendMessage({ ...message, target: 'service-worker', url: location.href })
+      .catch(() => {});
+  }
+
+  function onPanelOpen() {
+    if (session.current && !session.current.uncertain) readOpening();
+    judgeNext();
+    scheduleRefresh();
+  }
+
+  /** Panneau fermé : plus aucun calcul ni dessin. Seul le journal de la partie continue. */
+  function onPanelClose() {
+    if (!session) return;
+    if (session.busy || session.judging) cancelSearch();
+    resetAdvice();
+    closeReview();
+    if (session.current) showTurn();
   }
 
   function deactivate() {
@@ -96,6 +128,7 @@
     cancelAnimationFrame(old.frame);
     old.observer?.disconnect();
     old.panel.remove();
+    notify({ type: 'panel', enabled: false });
   }
 
   /** L'extension a été rechargée ou retirée : ce script orphelin s'arrête proprement. */
@@ -242,22 +275,16 @@
     if (position.fen !== mine.current?.fen) setPosition(position);
     showTurn();
     // Jamais de flèche automatique sur une position devinée.
-    const automatic = settings.alwaysArrow && !position.uncertain;
+    const automatic = settings.alwaysArrow && !position.uncertain && mine.panel.isOpen();
     if (automatic && mine.myTurn && !mine.busy && !mine.result) reveal(2);
     else if (automatic && mine.result?.move && mine.level < 2) reveal(2);
   }
 
   /** Nouvelle position : tout conseil précédent est périmé. */
   function setPosition(position) {
-    sequence++;
     if (session.busy) cancelSearch();
     session.current = position;
-    session.level = 0;
-    session.result = null;
-    session.busy = false;
-    session.panel.setHint([]);
-    session.panel.setScore('');
-    stopDrawing();
+    resetAdvice();
     if (!position) session.myTurn = false;
     session.opening = null;
     // Sans position lisible, l'historique reste : ce n'est souvent qu'une animation en cours.
@@ -275,6 +302,17 @@
     }
     showReviewButton();
     if (!position) session.panel.setButton('Indice', false);
+  }
+
+  /** Efface le conseil affiché et rend périmée toute réponse encore attendue. */
+  function resetAdvice() {
+    sequence++;
+    session.level = 0;
+    session.result = null;
+    session.busy = false;
+    session.panel.setHint([]);
+    session.panel.setScore('');
+    stopDrawing();
   }
 
   function showTurn() {
@@ -335,7 +373,7 @@
     mine.panel.setStatus('Calcul en cours…');
     showButton();
     const history = historyBefore(ply);
-    const reply = await send({ ...message, id, fen, history, ms: settings.seconds * 1000 });
+    const reply = await send({ ...message, id, fen, history });
     const fresh = () => session === mine && sequence === id && mine.current?.fen === fen;
     // La page a pu changer sans que l'observateur ait encore réagi : relit avant d'afficher.
     const latest = fresh() && allowed() ? (await askPage())?.fen : null;
@@ -366,7 +404,7 @@
 
   /** Arrête le calcul en cours. Sans contrôle d'URL : on peut justement avoir quitté la page. */
   function cancelSearch() {
-    chrome.runtime?.sendMessage?.({ target: 'service-worker', type: 'cancel' }).catch(() => {});
+    notify({ type: 'cancel' });
   }
 
   function nextHint() {
@@ -377,16 +415,19 @@
   async function reveal(level) {
     const mine = session;
     if (!mine.result) {
-      const reply = await ask({ type: 'analyse' });
+      const wanted = 2 * settings.ahead;
+      const reply = await ask({
+        type: 'analyse', depth: wanted, ms: MAX_ANALYSE_MS,
+      });
       if (!reply) return;
-      mine.result = reply;
+      mine.result = { ...reply, wanted };
       if (reply.fin) {
         mine.panel.setStatus(reply.fin === 'mat' ? 'Échec et mat.' : 'Pat : partie nulle.');
         return showButton();
       }
     }
     if (level === 3 && !mine.result.reasons) {
-      const reply = await ask({ type: 'explain', move: mine.result.move });
+      const reply = await ask({ type: 'explain', move: mine.result.move, ms: EXPLAIN_MS });
       if (!reply) return;
       mine.result.reasons = reply.reasons;
       mine.result.alternative = reply.alternative;
@@ -423,8 +464,16 @@
         lines.push({ minor: true, text: `Deuxième choix : ${san} (${formatScore(score)})` });
       }
     }
-    lines.push({ minor: true, text: `Profondeur ${result.depth}` });
+    lines.push({ minor: true, text: depthReached(result) });
     panel.setHint(lines);
+  }
+
+  /** Un mat ou un coup forcé arrêtent aussi la recherche plus tôt, sans que rien ne manque. */
+  function depthReached({ depth, wanted, ms }) {
+    const cut = depth < wanted && ms > 0.95 * MAX_ANALYSE_MS;
+    return cut
+      ? `Profondeur ${depth} sur ${wanted} : arrêt après ${MAX_ANALYSE_MS / 1000} s`
+      : `Profondeur ${depth}`;
   }
 
   /** Score du point de vue du joueur, en pions. */
@@ -444,6 +493,7 @@
   async function readOpening() {
     const mine = session;
     const position = mine.current;
+    if (!mine.panel.isOpen()) return;
     // Arrivée en cours de partie : la liste de coups de la page donne le début.
     if (position.ply > 2 && mine.journal.before(position.ply).length === 0) {
       await recoverMoves();
@@ -500,7 +550,7 @@
    */
   async function judgeNext() {
     const mine = session;
-    if (!mine || mine.busy || mine.judging || !mine.playingAs) return;
+    if (!mine || mine.busy || mine.judging || !mine.playingAs || !mine.panel.isOpen()) return;
     if (!settings.alert && mine.review !== 'analyse') return;
     const waiting = mine.journal.pending(mine.playingAs);
     const next = waiting.at(-1);
@@ -587,6 +637,7 @@
   function closeReview() {
     if (!session) return;
     session.review = null;
+    session.goTo = null;
     session.panel.setReview(null);
     showReviewButton();
   }
@@ -633,7 +684,7 @@
     if (!allowed()) return checkUrl();
     if (session !== mine || mine.review !== 'ouvert') return;
 
-    /** Chaque page reçoit { summary, step, steps, go }, puis s'affiche. */
+    /** Chaque page reçoit { summary, step, steps }, puis s'affiche. */
     const pages = [];
     if (opening.ok && (opening.name || opening.exit)) {
       pages.push((base) => showOpeningPage(mine, opening, base));
@@ -645,8 +696,9 @@
     }
     const go = (step) => {
       mine.shownError = null;
-      pages[step]({ summary, step, steps: pages.length, go });
+      pages[step]?.({ summary, step, steps: pages.length });
     };
+    mine.goTo = go;
     go(0);
   }
 
@@ -674,7 +726,7 @@
       }
       Object.assign(page, {
         board,
-        center: (square) => Position.squareCenter(square, 1, mine.playingAs === 2),
+        flipped: mine.playingAs === 2,
         arrows: [arrowOf(exit.played, true), arrowOf(exit.moves[0].move)],
         better: 'théorie',
       });
@@ -700,7 +752,7 @@
         ...base,
         title: `${moveNumber(v.ply)} ${v.playedSan} : ${CLASS_NAMES[v.class]}`,
         board,
-        center: (square) => Position.squareCenter(square, 1, mine.playingAs === 2),
+        flipped: mine.playingAs === 2,
         arrows,
         lines,
       });
@@ -783,6 +835,13 @@
   function changeSettings(changes) {
     Object.assign(settings, changes);
     chrome.storage?.local.set({ settings }).catch(() => {});
+    if (changes.ahead && session?.current) {
+      // Le conseil affiché venait d'une autre profondeur.
+      if (session.busy) cancelSearch();
+      resetAdvice();
+      showTurn();
+      scheduleRefresh();
+    }
     if (changes.alwaysArrow) scheduleRefresh();
     if (changes.alert === false) session?.panel.setAlert(null);
     if (changes.alert) judgeNext();
@@ -790,12 +849,10 @@
 
   function cleanSettings(raw) {
     if (!raw || typeof raw !== 'object') return;
-    if (raw.seconds >= 0.5 && raw.seconds <= 10) settings.seconds = Number(raw.seconds);
+    if (Number.isInteger(raw.ahead) && raw.ahead >= 1 && raw.ahead <= 10) settings.ahead = raw.ahead;
     settings.alwaysArrow = raw.alwaysArrow === true;
     settings.alert = raw.alert !== false;
     settings.opening = raw.opening === true;
-    settings.collapsed = raw.collapsed === true;
-    if (Number.isFinite(raw.x) && Number.isFinite(raw.y)) Object.assign(settings, { x: raw.x, y: raw.y });
   }
 
   // --- Démarrage ---
@@ -804,7 +861,13 @@
   // dépend d'aucune API de la page.
   globalThis.navigation?.addEventListener('currententrychange', checkUrl);
   addEventListener('popstate', checkUrl);
+  // Page ressortie du cache par « Précédent » : l'onglet a pu perdre son panneau entre-temps.
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) notify({ type: 'panel', enabled: allowed() });
+  });
   const urlTimer = setInterval(checkUrl, URL_CHECK_MS);
+  // Même onglet, page chargée d'un bloc : retire un panneau resté d'une partie précédente.
+  if (!allowed()) notify({ type: 'panel', enabled: false });
   chrome.storage.local.get('settings').then(
     (stored) => {
       cleanSettings(stored.settings);

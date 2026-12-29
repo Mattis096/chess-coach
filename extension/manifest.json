@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "description": "Indices graduels contre l'ordinateur, calculés en local par un moteur maison. Inactif contre un humain.",
   "minimum_chrome_version": "116",
-  "permissions": ["offscreen", "storage"],
+  "permissions": ["offscreen", "sidePanel", "storage"],
+  "icons": { "16": "icones/16.png", "32": "icones/32.png", "48": "icones/48.png", "128": "icones/128.png" },
+  "action": { "default_title": "chess-coach : ouvre une partie contre l'ordinateur" },
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
     {
@@ -15,7 +17,7 @@
     },
     {
       "matches": ["https://www.chess.com/*"],
-      "js": ["whitelist.js", "position.js", "journal.js", "panel.js", "content.js"],
+      "js": ["whitelist.js", "position.js", "journal.js", "draw.js", "overlay.js", "panel.js", "content.js"],
       "run_at": "document_idle"
     }
   ],

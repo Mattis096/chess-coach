@@ -5,10 +5,10 @@ const HASH_MB = 32;
 const ready = init().then(() => new Engine(HASH_MB));
 
 /** Renvoie le JSON produit par le moteur. */
-function handle(engine, { type, fen, fens, after, history, move, moves, ms }) {
+function handle(engine, { type, fen, fens, after, depth, history, move, moves, ms }) {
   switch (type) {
     case 'analyse':
-      return engine.analyse(fen, history.join('\n'), ms);
+      return engine.analyse(fen, history.join('\n'), depth, ms);
     case 'explain':
       return engine.explain(fen, history.join('\n'), move, ms);
     case 'judge':

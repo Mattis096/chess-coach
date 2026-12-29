@@ -13,6 +13,7 @@ const LIVE = 'https://www.chess.com/game/live/123456';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 const FORK = '2q3k1/5ppp/8/3N4/8/8/5PPP/6K1 w - - 0 1';
+const COMPLEX = 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1';
 const BLACK_WINS_ROOK = '6k1/5ppp/8/2n5/4R3/8/5PPP/6K1 b - - 0 1';
 
 const test = base.extend({
@@ -49,21 +50,47 @@ const test = base.extend({
 const fake = (page, method, ...args) =>
   page.evaluate(([m, a]) => window.fake[m](...a), [method, args]);
 const spy = (page) => page.evaluate(() => structuredClone(window.fake.spy));
+/** Dans la page : la flèche et l'onglet d'ouverture. */
 const host = (page) => page.locator('#chess-coach');
-const status = (page) => page.locator('#chess-coach .status');
-const button = (page) => page.locator('#chess-coach .next');
-const hint = (page) => page.locator('#chess-coach .hint');
+/** Dans le panneau latéral, ouvert par `openPanel`. */
+const ui = (page, selector) => page.panel.locator(selector);
+const status = (page) => ui(page, '#status');
+const button = (page) => ui(page, '#next');
+const hint = (page) => ui(page, '#hint');
+const waiting = (page) => ui(page, '#waiting');
 const drawing = (page) => page.locator('#chess-coach svg.board');
 
-async function setting(page, seconds) {
-  await page.locator('#chess-coach input[type=range]').fill(String(seconds));
+/** Coups vus à l'avance. À 10, une position riche occupe le moteur bien plus que 3 secondes. */
+async function lookAhead(page, moves) {
+  await ui(page, 'input[name=ahead]').fill(String(moves));
 }
 
-async function open(page, state = {}, seconds = 0.5) {
+/**
+ * Le même document que le panneau de Chrome, dans une fenêtre à part : Playwright ne pilote pas
+ * le vrai panneau latéral. Son ouverture réelle a son propre test.
+ */
+async function openPanel(page) {
+  const context = page.context();
+  const [worker] = context.serviceWorkers();
+  const tab = await worker.evaluate(async () => (await chrome.tabs.query({ active: true }))[0].id);
+  const opened = context.waitForEvent('page');
+  await worker.evaluate((id) => chrome.windows.create({
+    url: `sidepanel.html?tab=${id}`, type: 'popup', width: 380, height: 760,
+  }), tab);
+  page.panel = await opened;
+  // Largeur habituelle du panneau latéral de Chrome.
+  await page.panel.setViewportSize({ width: 380, height: 760 });
+  page.panel.on('pageerror', (e) => page.errors.push(String(e)));
+  page.panel.on('console', (m) => m.type() === 'error' && page.errors.push(m.text()));
+}
+
+async function open(page, state = {}, ahead = 6) {
   await page.goto(COMPUTER);
   if (Object.keys(state).length) await fake(page, 'set', state);
   await expect(host(page)).toBeAttached();
-  await setting(page, seconds);
+  await openPanel(page);
+  await expect(waiting(page)).toBeHidden();
+  await lookAhead(page, ahead);
 }
 
 /** Case visée par la pointe de la flèche, d'après sa position réelle à l'écran. */
@@ -151,6 +178,10 @@ test('navigation interne vers une partie en direct : tout disparaît', async ({ 
   await expect(drawing(page)).toBeVisible();
   await fake(page, 'go', LIVE);
   await expect(host(page)).not.toBeAttached({ timeout: 500 });
+  // Le panneau se vide aussitôt : rien de l'ancienne partie ne reste lisible.
+  await expect(waiting(page)).toBeVisible({ timeout: 500 });
+  await expect(hint(page)).toBeEmpty();
+  await expect(ui(page, '#game')).toBeHidden();
 
   const before = await spy(page);
   await fake(page, 'set', { fen: START });
@@ -165,7 +196,7 @@ test('navigation interne vers une partie en direct : tout disparaît', async ({ 
 });
 
 test('quitter la page pendant le calcul : rien ne s’affiche', async ({ page }) => {
-  await open(page, { fen: FORK }, 3);
+  await open(page, { fen: COMPLEX }, 10);
   await button(page).click();
   await expect(status(page)).toHaveText('Calcul en cours…');
   await fake(page, 'go', LIVE);
@@ -175,7 +206,7 @@ test('quitter la page pendant le calcul : rien ne s’affiche', async ({ page })
 });
 
 test('position changée pendant le calcul : réponse périmée ignorée', async ({ page }) => {
-  await open(page, { fen: FORK }, 2);
+  await open(page, { fen: COMPLEX }, 10);
   await button(page).click();
   await expect(status(page)).toHaveText('Calcul en cours…');
   await fake(page, 'set', { fen: AFTER_E4 });
@@ -184,6 +215,7 @@ test('position changée pendant le calcul : réponse périmée ignorée', async 
   await expect(hint(page)).toBeEmpty();
   await expect(drawing(page)).toBeHidden();
   // Le moteur reste disponible après l'annulation.
+  await lookAhead(page, 6);
   await fake(page, 'set', { fen: FORK });
   await expect(status(page)).toHaveText('À toi de jouer.');
   await button(page).click();
@@ -202,7 +234,7 @@ test('un nouveau coup efface la flèche', async ({ page }) => {
 
 test('flèche automatique : désactivée par défaut, puis mémorisée', async ({ page }) => {
   await open(page, { fen: FORK });
-  const box = page.locator('#chess-coach input[name=alwaysArrow]');
+  const box = ui(page, 'input[name=alwaysArrow]');
   await expect(box).not.toBeChecked();
   await page.waitForTimeout(900);
   await expect(drawing(page)).toBeHidden();
@@ -297,7 +329,7 @@ test('repli : liste de coups, puis échiquier seul', async ({ page }) => {
 });
 
 test('en mode repli, un simple survol n’annule pas le calcul', async ({ page }) => {
-  await open(page, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' }, 1.5);
+  await open(page, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' }, 9);
   const ply = (san) => `<div class="node"><span class="node-highlight-content">${san}</span></div>`;
   await fake(page, 'moves', ply('e4') + ply('e5'));
   await fake(page, 'withoutGame');
@@ -310,7 +342,7 @@ test('en mode repli, un simple survol n’annule pas le calcul', async ({ page }
     await page.evaluate(() => document.querySelector('.piece').classList.toggle('hover'));
     await page.waitForTimeout(300);
   }
-  await expect(hint(page)).toContainText('Pièce à jouer');
+  await expect(hint(page)).toContainText('Pièce à jouer', { timeout: 20000 });
 });
 
 test('l’historique de la partie est transmis, malgré une animation', async ({ page, context }) => {
@@ -376,9 +408,9 @@ test('recrée le document hors écran après sa fermeture', async ({ page, conte
 
 // --- Alerte gaffe et bilan ---
 
-const alert = (page) => page.locator('#chess-coach .alert');
-const review = (page) => page.locator('#chess-coach .review');
-const reviewButton = (page) => page.getByRole('button', { name: /^Bilan/ });
+const alert = (page) => ui(page, '#alert');
+const review = (page) => ui(page, '#review');
+const reviewButton = (page) => ui(page, '#review-button');
 
 /** Mat du berger subi par les noirs : 1. e4 e5 2. Dh5 Cc6 3. Fc4 Cf6?? 4. Dxf7#. */
 const SCHOLAR = [
@@ -409,10 +441,10 @@ test('alerte après une gaffe, sans donner le bon coup', async ({ page }) => {
   await expect(alert(page)).toContainText('Réponse à craindre : Dxf7#.');
   await expect(alert(page)).toContainText(/Chances de gain : \d+\s% → 0\s%/);
   await expect(alert(page)).not.toContainText(/g6|De7|Df6|mieux/i);
-  await page.screenshot({ path: path('../captures/alerte.png') });
+  await page.panel.screenshot({ path: path('../captures/alerte.png') });
   // Rien n'est dessiné sur l'échiquier.
   expect(await arrowSquares(page)).toBeNull();
-  await page.getByRole('button', { name: 'Fermer l’alerte' }).click();
+  await page.panel.getByRole('button', { name: 'Fermer l’alerte' }).click();
   await expect(alert(page)).toBeHidden();
 });
 
@@ -432,13 +464,13 @@ test('pas d’alerte pour un bon coup, ni pour ceux de l’ordinateur, ni si ell
   await page.waitForTimeout(1500);
   await expect(alert(page)).toBeHidden();
 
-  await page.locator('#chess-coach input[name=alert]').uncheck();
+  await ui(page, 'input[name=alert]').uncheck();
   await fake(page, 'set', { fen: SCHOLAR[3], playingAs: 2 });
   await playThrough(page, SCHOLAR.slice(3, 6), 2);
   await page.waitForTimeout(1800);
   await expect(alert(page)).toBeHidden();
   // Réactivée, elle rattrape le dernier coup.
-  await page.locator('#chess-coach input[name=alert]').check();
+  await ui(page, 'input[name=alert]').check();
   await expect(alert(page)).toContainText('Gaffe');
 });
 
@@ -467,20 +499,20 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
   await expect(review(page)).toContainText('L’ordinateur a quitté la théorie avec 2. Dh5.');
   await expect(review(page)).toContainText('Le livre propose : Cf3');
   await expect(review(page)).toContainText('1 / 2');
-  await expect(page.locator('#chess-coach .mini line')).toHaveCount(2);
+  await expect(ui(page, '.mini line')).toHaveCount(2);
   // Page plus haute que la fenêtre : les boutons restent atteignables sans défiler.
-  await expect(page.getByRole('button', { name: 'Retour à la partie' })).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: path('../captures/bilan-ouverture.png') });
-  await page.getByRole('button', { name: 'Suivante' }).click();
+  await expect(page.panel.getByRole('button', { name: 'Retour à la partie' })).toBeInViewport({ ratio: 1 });
+  await page.panel.screenshot({ path: path('../captures/bilan-ouverture.png') });
+  await page.panel.getByRole('button', { name: 'Suivante' }).click();
   await expect(review(page)).toContainText('3… Cf6 : gaffe');
   await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
   await expect(review(page)).toContainText('Puni par : Dxf7#');
   await expect(review(page)).toContainText(/Mieux : (g6|De7|Df6)/);
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
-  await expect(page.locator('#chess-coach .mini path')).toHaveCount(32);
-  await expect(page.locator('#chess-coach .mini line')).toHaveCount(2);
-  await page.screenshot({ path: path('../captures/bilan.png') });
-  await page.getByRole('button', { name: 'Retour à la partie' }).click();
+  await expect(ui(page, '.mini path')).toHaveCount(32);
+  await expect(ui(page, '.mini line')).toHaveCount(2);
+  await page.panel.screenshot({ path: path('../captures/bilan.png') });
+  await page.panel.getByRole('button', { name: 'Retour à la partie' }).click();
   await expect(review(page)).toBeHidden();
   await expect(reviewButton(page)).toBeEnabled();
 });
@@ -493,7 +525,7 @@ test('bilan : retrouve les coups joués avant l’ouverture du panneau', async (
   await fake(page, 'moves', moves.map(node).join(''));
   await reviewButton(page).click();
   await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe', { timeout: 15000 });
-  await page.getByRole('button', { name: 'Suivante' }).click();
+  await page.panel.getByRole('button', { name: 'Suivante' }).click();
   await expect(review(page)).toContainText('3… Cf6 : gaffe');
 });
 
@@ -513,9 +545,104 @@ test('alerte et bilan disparaissent hors de la page autorisée', async ({ page }
   await expect(host(page)).not.toBeAttached();
 });
 
+// --- Profondeur ---
+
+test('curseur : coups à l’avance, respectés et retenus', async ({ page }) => {
+  await page.goto(COMPUTER);
+  await fake(page, 'set', { fen: FORK });
+  await openPanel(page);
+  await expect(ui(page, '#ahead-text')).toHaveText('8 coups');
+  await expect(ui(page, '#effort')).toContainText('Profondeur 16');
+
+  await lookAhead(page, 5);
+  await expect(ui(page, '#ahead-text')).toHaveText('5 coups');
+  await button(page).click();
+  await expect(hint(page)).toContainText('Profondeur 10');
+  // Autre profondeur : l'ancien conseil s'efface, le suivant la respecte.
+  await lookAhead(page, 6);
+  await expect(hint(page)).toBeEmpty();
+  await button(page).click();
+  await expect(hint(page)).toContainText('Profondeur 12');
+  await page.panel.screenshot({ path: path('../captures/panneau.png') });
+
+  await page.reload();
+  await expect(ui(page, '#ahead-text')).toHaveText('6 coups');
+});
+
+// --- Panneau latéral ---
+
+const BOT = 'https://www.chess.com/play/computer/Wendy-BOT';
+
+/** Ce que Chrome sait du panneau : autorisé pour cet onglet, et réellement ouvert ou non. */
+const sidePanel = (page) => page.context().serviceWorkers()[0].evaluate(async () => {
+  const [tab] = await chrome.tabs.query({ index: 0, windowType: 'normal' });
+  const { enabled, path } = await chrome.sidePanel.getOptions({ tabId: tab.id });
+  const open = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
+  return { enabled: Boolean(enabled && path), open: open.length, icon: await chrome.action.isEnabled(tab.id) };
+});
+
+test('le vrai panneau de Chrome s’ouvre au clic et disparaît hors liste blanche', async ({ page }) => {
+  await page.goto(BOT);
+  await expect(host(page)).toBeAttached();
+  await expect.poll(() => sidePanel(page)).toEqual({ enabled: true, open: 0, icon: true });
+  // Clic simulé par la page : ignoré.
+  await page.evaluate(() => document.querySelector('#chess-coach').shadowRoot.querySelector('.open').click());
+  await page.waitForTimeout(300);
+  expect((await sidePanel(page)).open).toBe(0);
+
+  await page.getByRole('button', { name: 'Ouvrir chess-coach' }).click();
+  await expect.poll(async () => (await sidePanel(page)).open).toBe(1);
+  await expect(page.getByRole('button', { name: 'Ouvrir chess-coach' })).toBeHidden();
+
+  await fake(page, 'go', LIVE);
+  await expect.poll(() => sidePanel(page)).toEqual({ enabled: false, open: 0, icon: false });
+});
+
+test('choisir un bot ne coupe rien, une page chargée en direct si', async ({ page }) => {
+  await open(page, { fen: FORK });
+  await button(page).click();
+  await expect(hint(page)).toContainText('cavalier en d5');
+  await fake(page, 'go', '/play/computer/Wendy-BOT');
+  await page.waitForTimeout(700);
+  await expect(hint(page)).toContainText('cavalier en d5');
+  expect((await sidePanel(page)).enabled).toBe(true);
+
+  // Vraie navigation dans le même onglet : le panneau ne doit pas survivre.
+  await page.goto(LIVE);
+  await expect(waiting(page)).toBeVisible();
+  await expect.poll(() => sidePanel(page)).toEqual({ enabled: false, open: 0, icon: false });
+  expect((await spy(page)).reads).toBe(0);
+
+  // Retour contre un bot : le panneau encore ouvert se reconnecte seul.
+  await page.goto(BOT);
+  await expect(status(page)).toHaveText('À toi de jouer.');
+});
+
+test('panneau fermé : flèche retirée, aucun calcul, et l’onglet revient', async ({ page }) => {
+  await open(page, { fen: SCHOLAR[4], playingAs: 2, flipped: true });
+  await button(page).click();
+  await expect(drawing(page)).toBeVisible({ timeout: 10000 });
+  const [worker] = page.context().serviceWorkers();
+  await page.panel.close();
+  await expect(drawing(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Ouvrir chess-coach' })).toBeVisible();
+
+  await worker.evaluate(() => {
+    globalThis.asked = [];
+    chrome.runtime.onMessage.addListener((m) => { globalThis.asked.push(m.type); return false; });
+  });
+  await fake(page, 'set', { fen: SCHOLAR[5] });
+  await page.waitForTimeout(1500);
+  expect(await worker.evaluate(() => globalThis.asked)).toEqual([]);
+
+  // Rouvert : la gaffe jouée entre-temps est rattrapée.
+  await openPanel(page);
+  await expect(alert(page)).toContainText('Gaffe : 3… Cf6');
+});
+
 // --- Ouvertures ---
 
-const opening = (page) => page.locator('#chess-coach .opening');
+const opening = (page) => ui(page, '#opening');
 const ITALIAN = [
   'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
   'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
@@ -538,7 +665,7 @@ test('ouverture : nom, idée, et théorie seulement à mon tour', async ({ page 
   await expect(opening(page).locator('p').first()).toBeVisible();
   await expect(opening(page).locator('p').first()).toContainText('Blancs :');
   await expect(opening(page)).toContainText(/Coups de théorie : .*Fc4 \(Partie italienne\)/);
-  await page.screenshot({ path: path('../captures/ouverture.png') });
+  await page.panel.screenshot({ path: path('../captures/ouverture.png') });
 
   await playThrough(page, ITALIAN.slice(4, 5), 1);
   await expect(opening(page)).toContainText('Partie italienne C50');
@@ -562,6 +689,7 @@ test('ouverture : joueur noir, et liste de coups en cours de partie', async ({ p
   await fake(page, 'set', {
     fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/P3P3/5N2/1PPP1PPP/RNBQKB1R b KQkq a3 0 3', playingAs: 2, flipped: true,
   });
+  await openPanel(page);
   // Position hors du livre : le nom vient des coups joués avant l'arrivée de l'extension.
   await expect(opening(page)).toContainText('défense classique C44');
   await opening(page).locator('summary').click();

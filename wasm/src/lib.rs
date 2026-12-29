@@ -20,6 +20,7 @@ fn clock() -> f64 {
 
 const MIN_MS: f64 = 50.0;
 const MAX_MS: f64 = 30_000.0;
+const MAX_DEPTH: i32 = 40;
 
 #[wasm_bindgen]
 pub struct Engine {
@@ -33,8 +34,10 @@ impl Engine {
         Engine { searcher: Searcher::new(Evaluation::new(), hash_mb.clamp(1, 256), clock) }
     }
 
-    /// Meilleur coup. `history` : FEN déjà vus dans la partie, un par ligne (répétitions).
-    pub fn analyse(&mut self, fen: &str, history: &str, ms: f64) -> String {
+    /// Meilleur coup à `depth` demi-coups. `ms` n'est qu'un garde-fou : s'il est atteint, la
+    /// profondeur renvoyée est plus faible que demandé. `history` : FEN déjà vus dans la partie,
+    /// un par ligne (répétitions).
+    pub fn analyse(&mut self, fen: &str, history: &str, depth: i32, ms: f64) -> String {
         let game = match read_game(fen, history) {
             Ok(g) => g,
             Err(e) => return error(&e),
@@ -42,7 +45,8 @@ impl Engine {
         if legal_moves(&game.pos).is_empty() {
             return format!("{{\"ok\":true,\"fin\":{}}}", fin(&game.pos));
         }
-        let limits = Limits::move_time(budget(ms));
+        let limits =
+            Limits { depth: depth.clamp(1, MAX_DEPTH), ..Limits::move_time(budget(ms)) };
         let result = self.searcher.search(&game, limits, &mut |_| {});
         let Some(line) = result.lines.first() else { return error("aucun coup trouvé") };
         let mv = line.pv[0];

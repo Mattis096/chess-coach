@@ -25,29 +25,39 @@ test('même arbre de recherche en WASM et en natif', () => {
 
 test('analyse', () => {
   const engine = new Engine(8);
-  const r = JSON.parse(engine.analyse('2q3k1/5ppp/8/3N4/8/8/5PPP/6K1 w - - 0 1', '', 200));
+  const r = JSON.parse(engine.analyse('2q3k1/5ppp/8/3N4/8/8/5PPP/6K1 w - - 0 1', '', 12, 5000));
   assert.equal(r.ok, true);
   assert.equal(r.move, 'd5e7');
   assert.equal(r.san, 'Ce7+');
   assert.ok(r.score.cp > 200 && r.depth > 5 && r.line.length > 1);
-  assert.ok(r.ms < 400);
+  assert.equal(r.depth, 12);
+
+  // Le temps n'est qu'un garde-fou : atteint, il rend une profondeur plus faible et le dit.
+  const cut = JSON.parse(engine.analyse(START, '', 40, 200));
+  assert.ok(cut.ok && cut.depth < 40 && cut.ms >= 190 && cut.ms < 600, JSON.stringify(cut));
+  // Même profondeur, moteur neuf : même réponse.
+  const again = () => {
+    const { move, score, nodes } = JSON.parse(new Engine(8).analyse(START, '', 9, 30000));
+    return { move, score, nodes };
+  };
+  assert.deepEqual(again(), again());
 
   const e = JSON.parse(engine.explain('2q3k1/5ppp/8/3N4/8/8/5PPP/6K1 w - - 0 1', '', r.move, 400));
   assert.ok(e.reasons.some((x) => x.kind === 'fourchette'), JSON.stringify(e));
 
-  assert.deepEqual(JSON.parse(engine.analyse('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', '', 100)), { ok: true, fin: 'pat' });
-  assert.deepEqual(JSON.parse(engine.analyse('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1', '', 100)), { ok: true, fin: 'mat' });
+  assert.deepEqual(JSON.parse(engine.analyse('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', '', 8, 100)), { ok: true, fin: 'pat' });
+  assert.deepEqual(JSON.parse(engine.analyse('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1', '', 8, 100)), { ok: true, fin: 'mat' });
 });
 
 test('entrées invalides : une erreur, jamais un plantage', () => {
   const engine = new Engine(1);
   for (const fen of ['', 'x', '8/8/8/8/8/8/8/8 w - - 0 1', '4k3/8/8/8/8/8/8/4K2Q b - - 0 1 1',
     '3Kk3/8/8/8/8/8/8/8 w - - 0 1', 'é'.repeat(50), 'QQQQQQQQ/QQQQQQQQ/QQQQQQQQ/8/8/8/8/K1k5 w - - 0 1']) {
-    assert.equal(JSON.parse(engine.analyse(fen, 'n’importe quoi\n\n', 50)).ok, false, fen);
+    assert.equal(JSON.parse(engine.analyse(fen, 'n’importe quoi\n\n', 8, 50)).ok, false, fen);
   }
   for (const move of ['e2e5', '', 'zzzz', 'e7e5'])
     assert.equal(JSON.parse(engine.explain(START, '', move, 50)).ok, false, move);
-  assert.equal(JSON.parse(engine.analyse(START, '', NaN)).ok, true);
+  assert.equal(JSON.parse(engine.analyse(START, '', 8, NaN)).ok, true);
 });
 
 test('répétitions prises en compte grâce à l’historique', () => {
@@ -55,7 +65,7 @@ test('répétitions prises en compte grâce à l’historique', () => {
   const engine = new Engine(8);
   const fen = '7k/8/8/8/8/8/R7/K7 w - - 8 20';
   const seen = ['7k/8/8/8/8/8/R7/K7 w - - 0 16', '7k/8/8/8/8/8/R7/K7 w - - 4 18'];
-  const r = JSON.parse(engine.analyse(fen, seen.join('\n'), 150));
+  const r = JSON.parse(engine.analyse(fen, seen.join('\n'), 40, 150));
   assert.ok(r.ok && (r.score.cp > 300 || r.score.mate > 0), 'les blancs varient et gagnent');
 });
 

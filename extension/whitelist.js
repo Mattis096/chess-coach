@@ -6,9 +6,10 @@
 // Chrome n'injecte un fichier qu'une fois par page, même déclaré pour deux mondes. D'où
 // `whitelist.page.js`, copie exacte destinée au monde MAIN : un test impose l'égalité.
 (() => {
-  // Seule URL vérifiée à ce jour. N'ajouter un chemin qu'après l'avoir constaté en jouant
-  // contre l'ordinateur (voir docs/verifications.md). Motifs ancrés : pas de préfixe.
-  const ALLOWED_PATHS = [/^\/play\/computer\/?$/];
+  // URL constatées en jouant contre l'ordinateur : le choix du bot, puis la partie contre lui
+  // (/play/computer/Wendy-BOT). N'en ajouter une qu'après l'avoir vue (docs/verifications.md).
+  // Motif ancré, avec un seul segment après `computer` : pas de préfixe ouvert.
+  const ALLOWED_PATHS = [/^\/play\/computer(?:\/[\w.%-]+)?\/?$/];
 
   // Garde-fou si un motif trop large était ajouté au-dessus : ces pages restent interdites.
   const FORBIDDEN_PATHS =

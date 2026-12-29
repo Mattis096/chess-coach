@@ -5,6 +5,7 @@ Chaque technique est ajoutée à la configuration déjà acceptée, puis jouée 
     outils/sprt.py                      toute la chaîne
     outils/sprt.py Lmr Futility         seulement ces techniques, le reste étant actif
     outils/sprt.py --acquis NullMove Lmr    reprend la chaîne après ces techniques
+    outils/sprt.py Iir --sans Lmr       le reste étant actif, sauf Lmr des deux côtés
     outils/sprt.py --reseau a.nnue          un réseau contre l'évaluation classique
     outils/sprt.py --reseau b.nnue --contre a.nnue    un réseau contre un autre
 
@@ -81,7 +82,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("techniques", nargs="*", help="techniques à tester isolément")
     p.add_argument("--acquis", nargs="+", default=[], help="techniques déjà acceptées")
-    p.add_argument("--reseau", help="réseau à tester, toutes les techniques étant actives")
+    p.add_argument("--sans", nargs="+", default=[], help="techniques coupées des deux côtés")
+    p.add_argument("--reseau", help="réseau à tester, avec les réglages par défaut du moteur")
     p.add_argument("--contre", help="réseau de référence (défaut : évaluation classique)")
     p.add_argument("--tc", default="1+0.01")
     p.add_argument("--jobs", type=int, default=6)
@@ -89,7 +91,7 @@ def main():
     p.add_argument("--elo0", type=float, default=0)
     p.add_argument("--elo1", type=float, default=10)
     args = p.parse_args()
-    unknown = set(args.techniques + args.acquis) - set(CHAIN)
+    unknown = set(args.techniques + args.acquis + args.sans) - set(CHAIN)
     if unknown:
         sys.exit(f"techniques inconnues : {', '.join(sorted(unknown))}")
 
@@ -103,12 +105,11 @@ def main():
 
     if args.reseau:
         name = pathlib.Path(args.reseau).stem
-        play(binary, book, name, options(CHAIN) + evaluation(args.reseau),
-             options(CHAIN) + evaluation(args.contre), args)
+        play(binary, book, name, evaluation(args.reseau), evaluation(args.contre), args)
         return
     if args.techniques:
         todo = args.techniques
-        accepted = [c for c in CHAIN if c not in todo]
+        accepted = [c for c in CHAIN if c not in todo + args.sans]
     else:
         todo = [c for c in CHAIN if c not in args.acquis]
         accepted = list(args.acquis)

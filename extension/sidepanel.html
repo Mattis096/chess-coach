@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>chess-coach</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+    <script src="position.js" defer></script>
+    <script src="draw.js" defer></script>
+    <script src="sidepanel.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>chess-coach</h1>
+      <output id="score" title="Avantage pour toi, en pions"></output>
+    </header>
+
+    <main id="waiting">
+      <p>En attente d’une partie contre l’ordinateur sur chess.com.</p>
+    </main>
+
+    <main id="game" hidden>
+      <div id="alert" role="alert" hidden></div>
+      <p id="status" role="status"></p>
+      <button id="next" class="primary" type="button"></button>
+      <div id="hint" aria-live="polite"></div>
+      <details id="opening" hidden>
+        <summary></summary>
+        <div></div>
+      </details>
+      <button id="review-button" class="secondary" type="button"></button>
+      <form id="settings">
+        <label class="stacked">
+          <span>Voir à l’avance</span>
+          <output id="ahead-text"></output>
+          <input name="ahead" type="range" min="1" max="10" step="1" />
+          <small id="effort"></small>
+        </label>
+        <label><input name="alert" type="checkbox" /><span>Alerte gaffe</span></label>
+        <label>
+          <input name="alwaysArrow" type="checkbox" /><span>Toujours afficher la flèche</span>
+        </label>
+      </form>
+    </main>
+
+    <main id="review" hidden></main>
+  </body>
+</html>

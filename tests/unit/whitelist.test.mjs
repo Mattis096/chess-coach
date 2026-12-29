@@ -10,6 +10,9 @@ test('pages contre l’ordinateur autorisées', () => {
     'https://www.chess.com/play/computer',
     'https://www.chess.com/play/computer/',
     'https://www.chess.com/play/computer?bot=x#y',
+    'https://www.chess.com/play/computer/Wendy-BOT',
+    'https://www.chess.com/play/computer/Wendy-BOT/',
+    'https://www.chess.com/play/computer/komodo12?x=1',
   ]) assert.equal(isAllowed(url), true, url);
 });
 
@@ -31,7 +34,10 @@ test('tout le reste est refusé', () => {
     'https://www.chess.com/puzzles/rush',
     // Pas encore vérifiés : refusés tant qu'ils ne sont pas ajoutés explicitement.
     'https://www.chess.com/practice',
-    'https://www.chess.com/play/computer/komodo',
+    'https://www.chess.com/play/computer/Wendy-BOT/online',
+    'https://www.chess.com/play/computer//online',
+    'https://www.chess.com/play/online/computer/Wendy-BOT',
+    'https://www.chess.com/play/computer/%2e%2e/online',
     'https://www.chess.com/play/computers',
     'https://www.chess.com/xplay/computer',
     'https://www.chess.com/game/live/1?next=/play/computer',
@@ -56,7 +62,7 @@ test('la copie du monde MAIN est identique', () => {
 test('le manifest ne demande que le strict nécessaire', () => {
   const text = readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8');
   const manifest = JSON.parse(text);
-  assert.deepEqual(manifest.permissions, ['offscreen', 'storage']);
+  assert.deepEqual(manifest.permissions, ['offscreen', 'sidePanel', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
   for (const script of manifest.content_scripts)
     assert.deepEqual(script.matches, ['https://www.chess.com/*']);

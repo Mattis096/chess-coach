@@ -10,7 +10,12 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
 - **Bilan** : l'ouverture et l'endroit où la partie a quitté la théorie, puis tes trois plus grosses
   erreurs, le meilleur coup et pourquoi, sur un petit échiquier.
 
-Elle ne s'active que sur `https://www.chess.com/play/computer`. Ailleurs, elle compare l'URL et ne
+Tout s'affiche dans le panneau latéral de Chrome, ouvert par l'icône de l'extension ou par l'onglet
+orange au bord de la page. Panneau fermé, rien n'est calculé. Le curseur « Voir à l'avance » règle la
+profondeur, de 1 à 10 coups de chaque camp.
+
+Elle ne s'active que sur `https://www.chess.com/play/computer` et la page d'un bot
+(`/play/computer/<bot>`). Ailleurs, elle compare l'URL et ne
 fait rien d'autre. Elle ne joue jamais de coup et n'envoie aucune requête réseau.
 
 ## Commandes
@@ -103,7 +108,23 @@ outils/sprt.py Lmr        # une technique, le reste étant actif
 Une nouvelle technique se branche avec un interrupteur dans `Features` (recherche) ou `Terms`
 (évaluation), puis son nom dans `toggles` (`cli/src/uci.rs`) et `CHAIN` (`outils/sprt.py`).
 
-<!-- RESULTATS -->
+Résultats mesurés le 29 décembre 2026, contre le même moteur sans la technique (tc 1+0.01, SPRT nElo
+[0, 10]) :
+
+| Technique | Elo | Parties | Décision |
+|---|---|---|---|
+| NullMove | +90,18 ± 30,51 | 386 | gardée |
+| Lmr | +202,06 ± 44,86 | 210 | gardée |
+| ReverseFutility | +33,73 ± 17,57 | 992 | gardée |
+| Futility | +70,27 ± 25,58 | 436 | gardée |
+| LateMovePruning | +118,51 ± 34,82 | 274 | gardée |
+| SeePruning | +36,62 ± 18,29 | 876 | gardée |
+| Mobility | +106,31 ± 32,56 | 310 | gardée |
+| Threats | +46,47 ± 20,79 | 692 | gardée |
+| ContinuationHistory | −46,33 ± 23,30 | 596 | désactivée |
+| Iir | −9,45 ± 11,94 | 2 170 | désactivée, à rejouer : 130 pertes au temps |
+
+Ces écarts ne s'additionnent pas et ne donnent pas un classement.
 
 ## Le réseau NNUE
 
@@ -112,7 +133,8 @@ est `engine/reseaux/reseau.nnue`, inclus dans le binaire. Fichier vide : évalua
 L'évaluation classique reste utilisée quand un camp n'a plus que son roi, ou à quatre pièces sans
 pion.
 
-<!-- NNUE -->
+Pas encore de réseau livré. `entrainement/reseaux/inter.nnue`, entraîné sur 5,66 M positions, bat
+l'évaluation classique de 82,89 ± 28,79 Elo (410 parties, tc 1+0.01). La suite est dans `REPRISE.md`.
 
 Refaire un réseau :
 

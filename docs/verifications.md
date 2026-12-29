@@ -51,7 +51,7 @@ Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
 
 ## 3. Ce que chaque relevé tranche
 
-- **`url`** : si elle change en cours de partie, l'extension s'éteint. C'est voulu, mais il faudra
+- **`url`** : `/play/computer/<bot>` est constatée et autorisée. Si elle change encore en cours de partie, l'extension s'éteint. C'est voulu, mais il faudra
   ajouter le bon chemin dans `extension/whitelist.js` **et** sa copie `whitelist.page.js`.
 - **`trait`, `monCamp`** : `2` = noirs est supposé. Si c'est faux, l'extension affiche « Trait
   incohérent » ou « Camp inconnu » et ne conseille rien.

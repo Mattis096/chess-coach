@@ -59,9 +59,10 @@ impl Features {
     };
 }
 
+/// Seulement ce qui a gagné son SPRT. Les deux autres restent disponibles pour un nouvel essai.
 impl Default for Features {
     fn default() -> Self {
-        Features::ALL
+        Features { iir: false, continuation_history: false, ..Features::ALL }
     }
 }
 
