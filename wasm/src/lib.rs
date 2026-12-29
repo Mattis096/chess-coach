@@ -1,10 +1,12 @@
 //! Bindings WebAssembly. Échanges en JSON : des chaînes simples, faciles à valider côté page.
 
+use std::cell::RefCell;
+
 use engine::explain::explain;
 use engine::judge::{judge, path, win_chance};
 use engine::openings::{Theory, book};
 use engine::san::{Language, line_to_san, parse_san, to_san};
-use engine::search::mate_in;
+use engine::search::{Line, mate_in};
 use engine::{Color, Evaluation, Game, Limits, Move, Position, Searcher, legal_moves};
 use wasm_bindgen::prelude::*;
 
@@ -12,6 +14,35 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_namespace = performance, js_name = now)]
     fn performance_now() -> f64;
+
+    /// Liens avec le Worker : `{ stopped(): boolean, progress(json: string): void }`.
+    pub type Hooks;
+    #[wasm_bindgen(method)]
+    fn stopped(this: &Hooks) -> bool;
+    #[wasm_bindgen(method)]
+    fn progress(this: &Hooks, json: &str);
+}
+
+thread_local! {
+    static HOOKS: RefCell<Option<Hooks>> = const { RefCell::new(None) };
+}
+
+/// Branche l'arrêt et le suivi des recherches. Sans cet appel, elles vont jusqu'au bout.
+#[wasm_bindgen(js_name = setHooks)]
+pub fn set_hooks(hooks: Hooks) {
+    HOOKS.with(|slot| *slot.borrow_mut() = Some(hooks));
+}
+
+fn interrupted() -> bool {
+    HOOKS.with(|slot| slot.borrow().as_ref().is_some_and(Hooks::stopped))
+}
+
+fn report(json: &str) {
+    HOOKS.with(|slot| {
+        if let Some(hooks) = &*slot.borrow() {
+            hooks.progress(json);
+        }
+    });
 }
 
 fn clock() -> f64 {
@@ -31,12 +62,15 @@ pub struct Engine {
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new(hash_mb: usize) -> Engine {
-        Engine { searcher: Searcher::new(Evaluation::new(), hash_mb.clamp(1, 256), clock) }
+        let mut searcher = Searcher::new(Evaluation::new(), hash_mb.clamp(1, 256), clock);
+        searcher.interrupt = Some(interrupted);
+        Engine { searcher }
     }
 
     /// Meilleur coup à `depth` demi-coups. `ms` n'est qu'un garde-fou : s'il est atteint, la
     /// profondeur renvoyée est plus faible que demandé. `history` : FEN déjà vus dans la partie,
-    /// un par ligne (répétitions).
+    /// un par ligne (répétitions). Chaque profondeur terminée est annoncée par `Hooks::progress`,
+    /// au même format que la réponse.
     pub fn analyse(&mut self, fen: &str, history: &str, depth: i32, ms: f64) -> String {
         let game = match read_game(fen, history) {
             Ok(g) => g,
@@ -45,21 +79,14 @@ impl Engine {
         if legal_moves(&game.pos).is_empty() {
             return format!("{{\"ok\":true,\"fin\":{}}}", fin(&game.pos));
         }
-        let limits =
-            Limits { depth: depth.clamp(1, MAX_DEPTH), ..Limits::move_time(budget(ms)) };
-        let result = self.searcher.search(&game, limits, &mut |_| {});
-        let Some(line) = result.lines.first() else { return error("aucun coup trouvé") };
-        let mv = line.pv[0];
-        format!(
-            "{{\"ok\":true,\"move\":{},\"san\":{},\"score\":{},\"depth\":{},\"nodes\":{},\"ms\":{:.0},\"line\":{}}}",
-            quote(&mv.to_string()),
-            quote(&to_san(&game.pos, mv, Language::French)),
-            score(line.score),
-            line.depth,
-            result.nodes,
-            result.elapsed_ms,
-            list(&line_to_san(&game.pos, &line.pv, Language::French)),
-        )
+        let limits = Limits { depth: depth.clamp(1, MAX_DEPTH), ..Limits::move_time(budget(ms)) };
+        let result = self.searcher.search(&game, limits, &mut |info| {
+            report(&analysis(&game.pos, info.line, info.nodes, info.elapsed_ms));
+        });
+        match result.lines.first() {
+            Some(line) => analysis(&game.pos, line, result.nodes, result.elapsed_ms),
+            None => error("aucun coup trouvé"),
+        }
     }
 
     /// Raisons d'un coup, tirées de la recherche et des motifs.
@@ -104,26 +131,47 @@ impl Engine {
         let Some(moves) = path(&game.pos, &target) else {
             return error("aucun coup ne relie ces positions");
         };
-        if book().is_theory(&game.pos, moves[0]) {
+        self.verdict(&game, moves[0], &target, ms)
+    }
+
+    /// Juge un coup donné en notation UCI, sans qu'il ait été joué dans la partie.
+    #[wasm_bindgen(js_name = judgeMove)]
+    pub fn judge_move(&mut self, before: &str, uci: &str, history: &str, ms: f64) -> String {
+        let game = match read_game(before, history) {
+            Ok(g) => g,
+            Err(e) => return error(&e),
+        };
+        let found = legal_moves(&game.pos).iter().copied().find(|m| m.to_string() == uci);
+        match found {
+            Some(mv) => self.verdict(&game, mv, &game.pos.make(mv), ms),
+            None => error("coup illégal"),
+        }
+    }
+}
+
+impl Engine {
+    /// `target` : dernière position connue après le coup, pour signaler une fin de partie.
+    fn verdict(&mut self, game: &Game, mv: Move, target: &Position, ms: f64) -> String {
+        if book().is_theory(&game.pos, mv) {
             // Un coup du livre n'est pas une faute, même si une recherche courte le boude.
             return format!(
                 "{{\"ok\":true,\"class\":\"theorie\",\"loss\":0,\"played\":{},\"playedSan\":{},\"next\":{},\"fin\":{}}}",
-                quote(&moves[0].to_string()),
-                quote(&to_san(&game.pos, moves[0], Language::French)),
-                quote(&game.pos.make(moves[0]).to_fen()),
-                fin(&target),
+                quote(&mv.to_string()),
+                quote(&to_san(&game.pos, mv, Language::French)),
+                quote(&game.pos.make(mv).to_fen()),
+                fin(target),
             );
         }
-        let Some(v) = judge(&mut self.searcher, &game, moves[0], budget(ms)) else {
+        let Some(v) = judge(&mut self.searcher, game, mv, budget(ms)) else {
             return error("coup illégal");
         };
-        let next = game.pos.make(moves[0]);
+        let next = game.pos.make(mv);
         format!(
-            "{{\"ok\":true,\"class\":{},\"loss\":{:.4},\"played\":{},\"playedSan\":{},\"best\":{},\"bestSan\":{},\"line\":{},\"reply\":{},\"before\":{},\"after\":{},\"chances\":[{:.3},{:.3}],\"missedMate\":{},\"depth\":{},\"next\":{},\"fin\":{}}}",
+            "{{\"ok\":true,\"class\":{},\"loss\":{:.4},\"played\":{},\"playedSan\":{},\"best\":{},\"bestSan\":{},\"line\":{},\"reply\":{},\"before\":{},\"after\":{},\"chances\":[{:.3},{:.3}],\"missedMate\":{},\"theme\":{},\"depth\":{},\"next\":{},\"fin\":{}}}",
             quote(v.class.code()),
             v.loss,
-            quote(&moves[0].to_string()),
-            quote(&to_san(&game.pos, moves[0], Language::French)),
+            quote(&mv.to_string()),
+            quote(&to_san(&game.pos, mv, Language::French)),
             quote(&v.best.to_string()),
             quote(&to_san(&game.pos, v.best, Language::French)),
             list(&line_to_san(&game.pos, &v.best_line, Language::French)),
@@ -133,11 +181,25 @@ impl Engine {
             win_chance(v.before),
             win_chance(v.after),
             v.missed_mate.map_or("null".into(), |n| n.to_string()),
+            v.theme.map_or("null".into(), |t| quote(t.code())),
             v.depth,
             quote(&next.to_fen()),
-            fin(&target),
+            fin(target),
         )
     }
+}
+
+fn analysis(pos: &Position, line: &Line, nodes: u64, ms: f64) -> String {
+    let mv = line.pv[0];
+    format!(
+        "{{\"ok\":true,\"move\":{},\"san\":{},\"score\":{},\"chance\":{:.3},\"depth\":{},\"nodes\":{nodes},\"ms\":{ms:.0},\"line\":{}}}",
+        quote(&mv.to_string()),
+        quote(&to_san(pos, mv, Language::French)),
+        score(line.score),
+        win_chance(line.score),
+        line.depth,
+        list(&line_to_san(pos, &line.pv, Language::French)),
+    )
 }
 
 /// `"mat"` ou `"pat"` si le camp au trait n'a plus de coup, sinon `null`.
@@ -175,7 +237,39 @@ pub fn replay(moves: &str) -> String {
     format!("{{\"ok\":true,\"fen\":{},\"fens\":{}}}", quote(&pos.to_fen()), list(&fens))
 }
 
+/// Coups légaux d'une position, pour jouer sur l'échiquier du panneau.
+#[wasm_bindgen]
+pub fn legal(fen: &str) -> String {
+    let pos = match Position::from_fen(fen) {
+        Ok(p) => p,
+        Err(e) => return error(&format!("position refusée : {e}")),
+    };
+    let moves: Vec<String> = legal_moves(&pos).iter().map(|m| m.to_string()).collect();
+    format!("{{\"ok\":true,\"moves\":{}}}", list(&moves))
+}
+
+/// Coups joués entre les positions connues. Un trou d'une position est comblé s'il n'y a qu'un
+/// chemin ; au-delà, les coups manquent.
+fn played(seen: &[Position]) -> String {
+    let mut items = Vec::new();
+    for pair in seen.windows(2) {
+        let mut pos = pair[0];
+        for mv in path(&pair[0], &pair[1]).unwrap_or_default() {
+            items.push(format!(
+                "{{\"fen\":{},\"move\":{},\"san\":{},\"theory\":{}}}",
+                quote(&pos.to_fen()),
+                quote(&mv.to_string()),
+                quote(&to_san(&pos, mv, Language::French)),
+                book().is_theory(&pos, mv),
+            ));
+            pos = pos.make(mv);
+        }
+    }
+    format!("[{}]", items.join(","))
+}
+
 /// Ouverture jouée : nom, idée, coups de théorie, et moment où la partie a quitté le livre.
+/// Donne aussi les coups joués et la fin de partie éventuelle.
 /// `fens` : positions connues de la partie, une par ligne, l'actuelle en dernier.
 #[wasm_bindgen]
 pub fn opening(fens: &str) -> String {
@@ -216,8 +310,10 @@ pub fn opening(fens: &str) -> String {
     });
     let moves = seen.last().map_or("[]".into(), |pos| theory(pos, &report.moves));
     format!(
-        "{{\"ok\":true,{named},\"inBook\":{},\"moves\":{moves},\"exit\":{exit}}}",
-        report.in_book
+        "{{\"ok\":true,{named},\"inBook\":{},\"moves\":{moves},\"exit\":{exit},\"played\":{},\"fin\":{}}}",
+        report.in_book,
+        played(&seen),
+        seen.last().map_or("null".into(), fin),
     )
 }
 

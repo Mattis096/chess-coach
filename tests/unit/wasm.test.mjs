@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Engine, initSync, opening, replay, signature } from '../../extension/moteur/moteur.js';
+import { Engine, initSync, legal, opening, replay, setHooks, signature } from '../../extension/moteur/moteur.js';
 
 const root = new URL('../../', import.meta.url);
 initSync({ module: readFileSync(new URL('extension/moteur/moteur_bg.wasm', root)) });
@@ -49,6 +49,35 @@ test('analyse', () => {
   assert.deepEqual(JSON.parse(engine.analyse('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1', '', 8, 100)), { ok: true, fin: 'mat' });
 });
 
+test('progression et arrêt en cours de calcul', () => {
+  const engine = new Engine(8);
+  const seen = [];
+  let stop = false;
+  setHooks({
+    stopped: () => stop,
+    progress(json) {
+      seen.push(JSON.parse(json));
+      if (seen.length === 6) stop = true;
+    },
+  });
+  const r = JSON.parse(engine.analyse(START, '', 40, 30_000));
+  // Même format que la réponse, une profondeur après l'autre, puis arrêt sans attendre la limite.
+  assert.deepEqual(seen.slice(0, 6).map((x) => x.depth), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(Object.keys(seen[0]), Object.keys(r));
+  assert.ok(r.ok && r.depth >= 6 && r.depth < 40 && r.ms < 5000, JSON.stringify(r));
+  // Drapeau baissé : le même moteur repart, sans avoir perdu sa table.
+  stop = false;
+  assert.equal(JSON.parse(engine.analyse(START, '', 8, 30_000)).depth, 8);
+  setHooks({ stopped: () => false, progress() {} });
+});
+
+test('coups légaux', () => {
+  assert.equal(JSON.parse(legal(START)).moves.length, 20);
+  const promotion = JSON.parse(legal('7k/P7/8/8/8/8/8/K7 w - - 0 1')).moves.filter((m) => m.startsWith('a7'));
+  assert.deepEqual(promotion.sort(), ['a7a8b', 'a7a8n', 'a7a8q', 'a7a8r']);
+  assert.equal(JSON.parse(legal('x')).ok, false);
+});
+
 test('entrées invalides : une erreur, jamais un plantage', () => {
   const engine = new Engine(1);
   for (const fen of ['', 'x', '8/8/8/8/8/8/8/8 w - - 0 1', '4k3/8/8/8/8/8/8/4K2Q b - - 0 1 1',
@@ -84,11 +113,18 @@ test('jugement d’un coup joué', () => {
   assert.equal(one.class, 'gaffe');
   assert.deepEqual([one.playedSan, one.reply[0], one.after, one.fin], ['Cf6', 'Dxf7#', { mate: -1 }, null]);
   assert.ok(one.chances[0] > 0.35 && one.chances[1] < 0.01);
+  assert.equal(one.theme, 'mat-permis');
   // Position intermédiaire sautée : même coup retrouvé, et fin de partie signalée.
   const two = JSON.parse(engine.judge(before, mated, '', 300));
   assert.deepEqual([two.played, two.class, two.fin], ['g8f6', 'gaffe', 'mat']);
   assert.equal(two.next.split(' ')[0], middle.split(' ')[0]);
   assert.equal(JSON.parse(engine.judge(mated, before, '', 100)).ok, false);
+
+  // Coup seulement proposé, pour les exercices : même jugement que s'il avait été joué.
+  const tried = JSON.parse(engine.judgeMove(before, 'g8f6', '', 300));
+  assert.deepEqual([tried.class, tried.playedSan, tried.next.split(' ')[0]], ['gaffe', 'Cf6', middle.split(' ')[0]]);
+  assert.equal(JSON.parse(engine.judgeMove(before, 'g7g6', '', 600)).class, 'bon');
+  for (const move of ['g8g5', '', 'zzzz']) assert.equal(JSON.parse(engine.judgeMove(before, move, '', 50)).ok, false);
 });
 
 test('livre d’ouvertures', () => {
@@ -102,6 +138,14 @@ test('livre d’ouvertures', () => {
   assert.deepEqual([left.name, left.inBook, left.moves], ['Giuoco Piano', false, []]);
   assert.equal(left.exit.playedSan, 'a4');
   assert.ok(left.exit.moves.some((m) => m.san === 'c3'));
+
+  // Coups joués, y compris à travers une position manquante, et fin de partie.
+  assert.deepEqual(left.played.map((m) => m.san), ['e4', 'e5', 'Cf3', 'Cc6', 'Fc4', 'Fc5', 'a4', 'h6']);
+  assert.deepEqual(left.played.map((m) => m.theory), [true, true, true, true, true, true, false, false]);
+  assert.equal(left.fin, null);
+  const { fens } = JSON.parse(replay('f3 e5 g4 Qh4#'));
+  const fool = JSON.parse(opening([fens[0], fens[2], fens[4]].join('\n')));
+  assert.deepEqual([fool.fin, fool.played.map((m) => m.san)], ['mat', ['f3', 'e5', 'g4', 'Dh4#']]);
 
   // Rien d'inventé sans position connue.
   const none = JSON.parse(opening('n’importe quoi'));

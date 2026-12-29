@@ -230,6 +230,9 @@ pub struct Searcher<E: Evaluator> {
     reductions: Vec<[i32; 64]>,
     clock: Clock,
     stop: Arc<AtomicBool>,
+    /// Autre source d'arrêt, consultée en même temps que l'horloge. En WebAssembly, le drapeau
+    /// vit côté JavaScript.
+    pub interrupt: Option<fn() -> bool>,
     stopped: bool,
     limits: Limits,
     started: f64,
@@ -267,6 +270,7 @@ impl<E: Evaluator> Searcher<E> {
             reductions,
             clock,
             stop: Arc::new(AtomicBool::new(false)),
+            interrupt: None,
             stopped: false,
             limits: Limits::default(),
             started: 0.0,
@@ -426,7 +430,9 @@ impl<E: Evaluator> Searcher<E> {
         }
         if self.nodes >= self.limits.nodes
             || (self.nodes & 1023 == 0
-                && (self.stop.load(Ordering::Relaxed) || self.elapsed() >= self.limits.hard_ms))
+                && (self.stop.load(Ordering::Relaxed)
+                    || self.interrupt.is_some_and(|asked| asked())
+                    || self.elapsed() >= self.limits.hard_ms))
         {
             self.stopped = true;
         }
