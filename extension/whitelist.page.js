@@ -7,13 +7,15 @@
 // `whitelist.page.js`, copie exacte destinée au monde MAIN : un test impose l'égalité.
 (() => {
   // URL constatées en jouant contre l'ordinateur : le choix du bot, puis la partie contre lui
-  // (/play/computer/Wendy-BOT). N'en ajouter une qu'après l'avoir vue (docs/verifications.md).
-  // Motif ancré, avec un seul segment après `computer` : pas de préfixe ouvert.
-  const ALLOWED_PATHS = [/^\/play\/computer(?:\/[\w.%-]+)?\/?$/];
+  // (/play/computer/Wendy-BOT), et la même partie une fois finie (/game/computer/3461760900, constatée
+  // le 30 décembre 2026). N'en ajouter une qu'après l'avoir vue (docs/verifications.md).
+  // Motifs ancrés, avec un seul segment après `computer` : pas de préfixe ouvert.
+  const ALLOWED_PATHS = [/^\/play\/computer(?:\/[\w.%-]+)?\/?$/, /^\/game\/computer\/\d+\/?$/];
 
   // Garde-fou si un motif trop large était ajouté au-dessus : ces pages restent interdites.
+  // Sous `/game/`, seul `computer` suivi d'un numéro y échappe : `/game/live/…` oppose des humains.
   const FORBIDDEN_PATHS =
-    /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:game|games|live|daily|play\/(?:online|game|friend|live|daily|tournaments?|arena)|tournaments?|puzzles?|variants|clubs?|events?|ratings?)(?:\/|$)/i;
+    /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:game(?!\/computer\/\d+\/?$)|games|live|daily|play\/(?:online|game|friend|live|daily|tournaments?|arena)|tournaments?|puzzles?|variants|clubs?|events?|ratings?)(?:\/|$)/i;
 
   function isAllowed(href) {
     let url;

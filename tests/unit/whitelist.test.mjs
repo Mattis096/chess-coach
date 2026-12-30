@@ -13,6 +13,8 @@ test('pages contre l’ordinateur autorisées', () => {
     'https://www.chess.com/play/computer/Wendy-BOT',
     'https://www.chess.com/play/computer/Wendy-BOT/',
     'https://www.chess.com/play/computer/komodo12?x=1',
+    'https://www.chess.com/game/computer/3461760900',
+    'https://www.chess.com/game/computer/3461760900/?x=1',
   ]) assert.equal(isAllowed(url), true, url);
 });
 
@@ -26,6 +28,13 @@ test('tout le reste est refusé', () => {
     'https://www.chess.com/game/live/123456',
     'https://www.chess.com/game/daily/123456',
     'https://www.chess.com/game/123456',
+    'https://www.chess.com/game/computer',
+    'https://www.chess.com/game/computer/',
+    'https://www.chess.com/game/computer/abc',
+    'https://www.chess.com/game/computer/12/live',
+    'https://www.chess.com/game/live/computer/12',
+    'https://www.chess.com/game/computer/../live/12',
+    'https://www.chess.com/fr/game/computer/12',
     'https://www.chess.com/live',
     'https://www.chess.com/live#g=1',
     'https://www.chess.com/daily',

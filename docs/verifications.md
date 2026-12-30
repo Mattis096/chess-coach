@@ -59,9 +59,8 @@ Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
   classe `flipped`.
 - **`historique`** : si `getFEN()` suit l'affichage, le conseil porte sur la position affichée.
   Sinon, l'extension voit un désaccord et ne conseille rien.
-- **`fin`** : si l'URL quitte `/play/computer` dès la fin de la partie, le panneau disparaît, et le
-  bilan avec. Il faudrait alors le lancer juste avant, ou autoriser la nouvelle adresse si elle est
-  réservée aux parties contre l'ordinateur.
+- **`fin`** : tranché le 30 décembre 2026. Une partie finie passe à `/game/computer/<numéro>`, réservé aux
+  parties contre l'ordinateur : cette adresse est autorisée. Les autres pages sous `/game/` restent refusées.
 - **`premiersCoups`** : confirme le format lu par le repli (`.node`, `data-figurine`). Le bilan s'en
   sert aussi pour retrouver les coups joués avant l'ouverture du panneau.
 
