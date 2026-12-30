@@ -42,8 +42,8 @@ fn causes_des_fautes() {
         ("6k1/5ppp/8/8/8/8/8/K2R3R w - - 0 1", "h1g1", Theme::MateMissed),
         // La dame est prise aussitôt.
         ("r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3", "h5h7", Theme::Hanging),
-        // Fourchette ratée : Cxc7+ gagnait la tour. Rien n'est perdu pour autant.
-        ("r3k2r/ppp2ppp/8/1N6/8/8/PPP2PPP/R3K2R w KQkq - 0 1", "a2a3", Theme::GainMissed),
+        // Fourchette ratée : Cxc7+ gagnait la tour. À matériel égal, sinon rien n'est vraiment perdu.
+        ("r3k2r/ppp2ppp/5n2/1N6/8/8/PPP2PPP/R3K2R w KQkq - 0 1", "a2a3", Theme::GainMissed),
     ] {
         let v = verdict(fen, uci);
         assert_eq!(v.theme, Some(theme), "{uci} dans {fen} : {v:?}");

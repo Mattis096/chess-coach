@@ -14,7 +14,7 @@ use crate::types::Move;
 
 /// Centipions par unité de la courbe logistique, ajustés sur les parties du moteur contre
 /// lui-même (`entrainement bilan`).
-const WIN_SCALE: f64 = 181.0;
+const WIN_SCALE: f64 = 158.0;
 
 /// Chances de gain (de 0 à 1) estimées à partir d'un score, nulle comptée pour moitié.
 pub fn win_chance(score: i32) -> f64 {

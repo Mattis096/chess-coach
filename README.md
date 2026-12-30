@@ -203,7 +203,7 @@ classique seule.
 L'évaluation classique reste utilisée quand un camp n'a plus que son roi, ou à quatre pièces sans
 pion.
 
-Résultats mesurés le 29 décembre 2026 (tc 1+0.01, SPRT nElo [0, 10]) :
+Résultats mesurés les 29 et 30 décembre 2026 (tc 1+0.01, SPRT nElo [0, 10]) :
 
 | Réseau | Positions | Contre | Elo | Parties |
 |---|---|---|---|---|
@@ -211,12 +211,33 @@ Résultats mesurés le 29 décembre 2026 (tc 1+0.01, SPRT nElo [0, 10]) :
 | `h1` | 12,0 M | évaluation classique | +160,17 ± 40,01 | 246 |
 | `h1` | 12,0 M | `inter` | +110,67 ± 33,90 | 318 |
 | `h2` | 85,0 M | `h1` | +249,53 ± 50,02 | 190 |
+| `h3` | 151,2 M | `h2` | +94,88 ± 31,39 | 364 |
 
-Le réseau livré est `h2` : les 12,0 M de positions de `h1`, plus 73,0 M jouées par le moteur avec `h1`.
+Le réseau livré est `h3`, 100 % maison : 32,3 M de positions jouées par le moteur avec `h1` et 118,9 M
+avec `h2`.
 Un match arrêté tôt par le SPRT surestime souvent l'écart : le gain est démontré, sa taille l'est moins.
 
-`h1` et `h2` sont entraînés avec `--lot 16384 --pas 0.002`. `inter` et `h1` restent dans
+`h1`, `h2` et `h3` sont entraînés avec `--lot 16384 --pas 0.002`. `inter`, `h1`, `h2` et `h3` restent dans
 `entrainement/reseaux/`, comme adversaires de référence.
+
+### Stockfish comme professeur : premier essai
+
+6,5 M de positions de `h3-*`, notées par Stockfish 19 à 1 000 nœuds, puis deux réseaux entraînés sur les
+mêmes positions, dans le même ordre. Ses scores sont multipliés par 0,729 pour retrouver notre échelle
+(222 chez lui, 162 chez nous). Mesuré le 30 décembre 2026, mêmes réglages de match :
+
+| Réseau | Contre | Elo | Parties | Décision |
+|---|---|---|---|---|
+| notes de Stockfish | nos notes, mêmes positions | +48,60 ± 21,54 | 662 | accepté |
+| notes de Stockfish | `h2` | −174,68 ± 44,14 | 224 | rejeté |
+| notes de Stockfish | `h3` | −263,68 ± 51,91 | 178 | rejeté |
+
+À données égales, ses notes sont meilleures ; 6,5 M de positions ne suffisent pas face à `h3`.
+
+```bash
+target/release/entrainement noter notes.bin entrainement/donnees/h3-*.bin --stockfish <binaire> --noeuds 1000
+target/release/entrainement separer essai notes.bin   # essai-nous.bin et essai-sf.bin
+```
 
 Refaire un réseau :
 

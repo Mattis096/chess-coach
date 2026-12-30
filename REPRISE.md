@@ -1,13 +1,13 @@
-# Note de reprise (29 décembre 2026)
+# Note de reprise (30 décembre 2026)
 
 À lire en premier sur le nouveau PC. L'ancienne conversation et la mémoire de Claude Code n'ont pas
 suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications.md`.
 
 ## Où on en est
 
-Fait et testé (64 tests Rust, 66 Node, 70 dans Chromium) :
+Fait et testé (66 tests Rust, 66 Node, 70 dans Chromium) :
 
-- moteur avec le réseau `h2`, accepté au SPRT contre `h1` ;
+- moteur avec le réseau `h3`, accepté au SPRT contre `h2` ;
 - quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
 - alerte gaffe, bilan complet avec courbe, exercices, historique local, export PGN, 210 ouvertures ;
 - un coup dont le jugement est contredit par la suite de la partie est rejugé, une seule fois ;
@@ -26,22 +26,12 @@ règles de sécurité en bas de cette note, elles, ne bougent pas.
 **Seconde génération terminée** : `h2`, entraîné sur 85,0 M de positions (`h1-*`, `h2-*`, `h2b-*`, `h2pc-*`,
 `h2pcb-*`), est accepté au SPRT contre `h1` : +249,53 ± 50,02 Elo sur 190 parties, 0 perte au temps.
 
-**Troisième génération en cours** avec `h2`, 1 000 nœuds par coup :
+**Troisième génération terminée** : `h3`, entraîné sur 151,2 M de positions (`h2-*`, `h2b-*`, `h3-*`, `h3b-*`),
+est accepté au SPRT contre `h2` : +94,88 ± 31,39 Elo sur 364 parties, 0 perte au temps. Il est livré.
+`h2pc-*`, `h2pcb-*` et `h3pc-*` sont restés sur l'autre PC et n'ont pas servi.
 
-| Où | Fichiers | Graine | Quand |
-|---|---|---|---|
-| PC | `entrainement/donnees/h3pc-*.bin`, journal `h3pc.log` | 800 | terminé le 29 décembre à 22 h 29 |
-| homelab | `~/chess-coach-donnees/h3-*.bin`, journal `h3.log` | 900 | terminé le 29 décembre à 22 h 30 |
-| homelab | `~/chess-coach-donnees/h3b-*.bin`, journal `h3b.log` | 1000 | **30 décembre, de 2 h à midi** |
-
-Le départ de 2 h est programmé sur le homelab lui-même : le PC peut être éteint. Quatre fils, pause à
-70 °C, accord du joueur pour cette nuit-là seulement. C'est un processus détaché qui attend, donc un
-redémarrage du homelab avant 2 h l'annulerait. Pour vérifier, puis pour tout arrêter :
-
-```bash
-ssh homelab 'cat chess-coach-donnees/h3b.log; pgrep -af "[h]omelab-generer.sh h3b"'
-ssh homelab 'pkill -f "[h]omelab-generer.sh h3b"'
-```
+**Stockfish comme professeur** : l'essai sur 6,5 M de positions est concluant à données égales, voir
+`README.md`. Noter beaucoup plus de positions attend l'accord du joueur.
 
 Graines déjà prises : 400 à 1000, de cent en cent.
 
@@ -60,29 +50,14 @@ Ensuite `npm run build`, `npm test`, puis `npm run windows` et le chargement dan
 
 ## Suite, dans l'ordre
 
-**Demander au joueur avant de commencer** : l'entraînement et le match occupent tout le PC, jusqu'à une
-heure en tout. Avec environ 200 M de positions, l'entraînement prend aussi plus de 7 Go de mémoire.
+1. Finir la mesure de notre niveau contre Stockfish bridé et le classement de nos fautes
+   (`outils/stockfish.py`).
+2. Avec l'accord du joueur, faire noter plus de positions par Stockfish, entraîner, puis passer le SPRT.
+3. Passer `docs/verifications.md` en revue sur le vrai chess.com.
 
-1. Le 30 décembre après midi, quand `h3b.log` se termine par « fini », récupérer les positions :
-
-   ```bash
-   scp 'homelab:chess-coach-donnees/h3*.bin' entrainement/donnees/
-   ssh homelab 'cd chess-coach-donnees && sha256sum h3*.bin'   # comparer avec la copie
-   ```
-
-2. Entraîner `h3`, puis le faire jouer contre `h2`, le réseau livré, sans rien lancer à côté :
-
-   ```bash
-   target/release/entrainement bilan entrainement/donnees/h3*.bin
-   target/release/entrainement entrainer h3.nnue entrainement/donnees/h[23]*.bin --lot 16384 --pas 0.002
-   outils/sprt.py --reseau h3.nnue --contre engine/reseaux/reseau.nnue
-   ```
-
-3. Accepté : copier dans `engine/reseaux/reseau.nnue`, reconstruire natif et WASM, relancer tous les
-   tests et la relecture du livre, mesurer les durées (`outils/mesurer-durees.mjs`), compléter
-   `README.md`. Le `bilan` donne aussi l'échelle score → chances de gain : `WIN_SCALE` dans
-   `engine/src/judge.rs`.
-4. Passer `docs/verifications.md` en revue sur le vrai chess.com.
+Un réseau accepté : le copier dans `engine/reseaux/reseau.nnue`, reconstruire natif et WASM, relancer tous
+les tests et la relecture du livre, mesurer les durées (`outils/mesurer-durees.mjs`), reporter l'échelle
+du `bilan` dans `WIN_SCALE` (`engine/src/judge.rs`), compléter `README.md`.
 
 ## Pas vérifié
 
