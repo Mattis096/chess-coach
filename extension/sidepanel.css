@@ -253,7 +253,7 @@ select { padding: 4px 6px; background: var(--fond); border: 1px solid var(--trai
 .lines:empty { display: none; }
 .lines.trouve p:first-child { color: var(--reussi); font-weight: 600; }
 /* L'échiquier laisse la place à la raison du meilleur coup, même dans une fenêtre basse. */
-.mini { display: block; width: min(56vw, 28vh); border-radius: 4px; }
+.mini { display: block; width: min(56vw, 26vh); border-radius: 4px; }
 .play { align-self: center; width: min(100%, 52vh); touch-action: none; }
 .play .mini { width: 100%; }
 .play[tabindex] { cursor: pointer; }

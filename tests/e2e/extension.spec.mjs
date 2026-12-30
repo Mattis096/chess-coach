@@ -721,6 +721,19 @@ test('bilan d’une vraie partie : la raison du meilleur coup se lit sans défil
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10_000 });
   await page.panel.screenshot({ path: path('../captures/bilan-long.png') });
   await expect(ui(page, '#page [aria-current]')).toBeInViewport({ ratio: 1 });
+  // Les raisons trouvées dépendent de la vitesse de la machine : on impose deux raisons de deux lignes.
+  await page.panel.evaluate((reasons) => {
+    const lines = document.querySelector('#page > .lines');
+    for (const p of [...lines.children].slice(1, -1)) p.remove();
+    for (const reason of reasons) {
+      const p = lines.firstElementChild.cloneNode();
+      p.textContent = reason;
+      lines.insertBefore(p, lines.lastElementChild);
+    }
+  }, [
+    'Fourchette du cavalier : attaque le roi en g8 et la dame en c8.',
+    'Pare une menace de mat : sinon Dxf7#, et protège la tour en d8.',
+  ]);
   const text = await ui(page, '#page > .lines p').filter({ hasNotText: /^Suite/ }).last().boundingBox();
   const foot = await ui(page, '.foot').boundingBox();
   expect(text.y + text.height).toBeLessThanOrEqual(foot.y);
