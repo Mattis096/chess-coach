@@ -1,10 +1,18 @@
+# Compilation
 /target
-/outils/fastchess
-/outils/sprt
 /extension/moteur
+/chess-coach.zip
 node_modules
+__pycache__
+
+# Tests
 test-results
 /tests/captures
+
+# Entraînement et matchs
 /entrainement/donnees
-__pycache__
-/.claude/settings.local.json
+/outils/fastchess
+/outils/sprt
+
+# Réglages locaux
+/.claude

@@ -1,7 +1,7 @@
-# À vérifier sur chess.com
+# Vérifications sur le vrai chess.com
 
-L'extension est testée sur une fausse page. Ces points ne peuvent l'être que sur le vrai site,
-dans une partie **contre un bot**. Tout est en lecture seule.
+Les tests automatiques se jouent sur une fausse page. Les points ci-dessous ne se vérifient que sur le vrai
+site, à la main, dans une partie **contre un bot**. Tout est en lecture seule.
 
 ## 1. Installer le relevé
 
@@ -47,12 +47,13 @@ window.relever = (note) => {
 | Nouvelle partie avec les noirs, à ton tour | `relever('noirs')` |
 | Partie finie | `relever('fin')` |
 
-Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
+Puis `copy(JSON.stringify(releves, null, 1))` copie le tout, à joindre à une *issue* si un point diffère.
 
 ## 3. Ce que chaque relevé tranche
 
-- **`url`** : `/play/computer/<bot>` est constatée et autorisée. Si elle change encore en cours de partie, l'extension s'éteint. C'est voulu, mais il faudra
-  ajouter le bon chemin dans `extension/whitelist.js` **et** sa copie `whitelist.page.js`.
+- **`url`** : `/play/computer/<bot>` est constatée et autorisée. Si elle change encore en cours de partie,
+  l'extension s'éteint. C'est voulu, mais il faudra ajouter le bon chemin dans `extension/whitelist.js` **et**
+  sa copie `whitelist.page.js`.
 - **`trait`, `monCamp`** : `2` = noirs est supposé. Si c'est faux, l'extension affiche « Trait
   incohérent » ou « Camp inconnu » et ne conseille rien.
 - **`roiBlanc`** : donne le sens réel. L'extension le déduit déjà de la place des pièces, pas de la

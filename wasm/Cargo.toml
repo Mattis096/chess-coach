@@ -3,6 +3,7 @@ name = "chess-coach-wasm"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Bindings WebAssembly du moteur."
 
 [lib]

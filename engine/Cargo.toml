@@ -3,6 +3,7 @@ name = "engine"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Moteur d'échecs : règles, recherche, évaluation, explications. Aucune dépendance."
 
 [dependencies]

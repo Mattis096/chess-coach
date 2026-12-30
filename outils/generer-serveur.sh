@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tourne sur le homelab, dans ~/chess-coach-donnees : génère des positions sans gêner les services.
+# Génère des positions sur un petit serveur Linux allumé en permanence, sans gêner ses services.
 #
-#   ./homelab-generer.sh <préfixe> <positions> <graine> [options du générateur…]
+#   ./generer-serveur.sh <préfixe> <positions> <graine> [options du générateur…]
 #
-# Priorité minimale, un cœur laissé libre, pause si le processeur chauffe, arrêt le soir (le
-# serveur est dans une chambre). N'agit que sur le processus lancé ici.
+# Priorité minimale, un cœur laissé libre, pause si le processeur chauffe, arrêt le soir. N'agit que
+# sur le processus lancé ici.
 set -euo pipefail
 cd "$(dirname "$0")"
 
