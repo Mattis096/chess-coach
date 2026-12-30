@@ -193,8 +193,13 @@ Ces écarts ne s'additionnent pas et ne donnent pas un classement.
 
 ## Le réseau NNUE
 
-`(768 → 128) x 2 → 1`, entraîné uniquement sur des parties du moteur contre lui-même. Le réseau livré
-est `engine/reseaux/reseau.nnue`, inclus dans le binaire. Fichier vide : évaluation classique seule.
+`(768 → 128) x 2 → 1`. Jusqu'à `h3`, chaque réseau est entraîné uniquement sur des parties du moteur
+contre lui-même, avec ses propres notes. Depuis le 30 décembre 2026, Stockfish peut aussi servir de
+professeur (il note nos positions) et d'adversaire de test, sur le PC seulement. Il ne va jamais dans
+l'extension, ni son code ni son réseau, et son binaire reste hors du dépôt.
+
+Le réseau livré est `engine/reseaux/reseau.nnue`, inclus dans le binaire. Fichier vide : évaluation
+classique seule.
 L'évaluation classique reste utilisée quand un camp n'a plus que son roi, ou à quatre pièces sans
 pion.
 

@@ -1,6 +1,7 @@
 //! Fabrique le réseau NNUE : parties contre soi-même, puis entraînement.
 
 mod generate;
+mod label;
 mod record;
 mod train;
 
@@ -8,7 +9,10 @@ const HELP: &str = "\
 entrainement generer <préfixe> [--positions N] [--fils N] [--noeuds N] [--graine N] [--classique]
 entrainement entrainer <réseau> <fichiers…> [--epoques N] [--fils N] [--lot N] [--pas X]
                                             [--resultat X] [--graine N]
-entrainement bilan <fichiers…>";
+entrainement bilan <fichiers…>
+entrainement noter <sortie> <fichiers…> --stockfish <binaire> [--noeuds N] [--fils N]
+                                        [--un-sur N] [--nombre N]
+entrainement separer <préfixe> <positions notées…>";
 
 struct Args {
     words: Vec<String>,
@@ -91,6 +95,21 @@ fn main() -> std::io::Result<()> {
             );
             Ok(())
         }
+        ["noter", output, _, ..] if args.has("stockfish") => {
+            let data = record::load(&args.words[2..])?;
+            label::run(
+                &data,
+                &label::Settings {
+                    output: output.to_string(),
+                    teacher: args.get("stockfish", String::new()),
+                    nodes: args.get("noeuds", 5_000),
+                    threads: args.get("fils", cores),
+                    stride: args.get("un-sur", 1),
+                    count: args.get("nombre", usize::MAX),
+                },
+            )
+        }
+        ["separer", prefix, _, ..] => label::split(&record::load(&args.words[2..])?, prefix),
         _ => {
             eprintln!("{HELP}");
             std::process::exit(1)
