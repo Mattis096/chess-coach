@@ -100,8 +100,8 @@ heure en tout. Avec environ 200 M de positions, l'entraînement prend aussi plus
   classés. chess.com est une SPA : revérifier l'URL à chaque navigation, analyse et affichage.
 - L'extension ne joue jamais un coup, et rien ne sert à la masquer ou à éviter une détection.
 - Stockfish est autorisé comme professeur pour l'entraînement et comme adversaire de test, sur le PC du
-  joueur seulement (décidé le 30 décembre 2026). Il ne va jamais dans l'extension, ni son code ni son
-  réseau, et son binaire reste hors du dépôt. Pas d'autre moteur, ni de bibliothèque de génération de
+  joueur et sur le homelab (décidé le 30 décembre 2026). Rien de Stockfish n'entre dans le dépôt, donc
+  ni dans l'extension : ni son code, ni son réseau, ni son binaire. Pas d'autre moteur, ni de bibliothèque de génération de
   coups, dans le code comme dans les données d'entraînement.
 - Aucune requête réseau. Permissions minimales, limitées à `https://www.chess.com/*`. Données de la page
   par `textContent`, jamais `innerHTML`.

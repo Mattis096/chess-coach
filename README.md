@@ -195,8 +195,8 @@ Ces écarts ne s'additionnent pas et ne donnent pas un classement.
 
 `(768 → 128) x 2 → 1`. Jusqu'à `h3`, chaque réseau est entraîné uniquement sur des parties du moteur
 contre lui-même, avec ses propres notes. Depuis le 30 décembre 2026, Stockfish peut aussi servir de
-professeur (il note nos positions) et d'adversaire de test, sur le PC seulement. Il ne va jamais dans
-l'extension, ni son code ni son réseau, et son binaire reste hors du dépôt.
+professeur (il note nos positions) et d'adversaire de test, sur le PC et le homelab. Rien de lui n'entre
+dans le dépôt, donc ni dans l'extension : ni son code, ni son réseau, ni son binaire.
 
 Le réseau livré est `engine/reseaux/reseau.nnue`, inclus dans le binaire. Fichier vide : évaluation
 classique seule.
