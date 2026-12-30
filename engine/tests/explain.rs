@@ -1,15 +1,17 @@
 //! Explications : chaque motif sur une position faite pour lui, puis contrôle à grande échelle
 //! que rien de faux n'est affirmé.
 
-use std::sync::OnceLock;
-use std::time::Instant;
+use std::cell::Cell;
 
 use engine::explain::{Explanation, Kind, explain};
 use engine::{Classical, Game, Limits, Position, Searcher, Square, legal_moves};
 
+/// Horloge simulée : le moteur la consulte tous les 1 024 nœuds, et elle avance alors d'une demi-milliseconde.
+/// Même recherche, donc même résultat, sur une machine rapide ou lente.
 fn now_ms() -> f64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    thread_local!(static NOW: Cell<f64> = const { Cell::new(0.0) });
+    NOW.set(NOW.get() + 0.5);
+    NOW.get()
 }
 
 fn run(fen: &str, uci: &str) -> Explanation {

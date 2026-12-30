@@ -1,14 +1,16 @@
 //! Jugement des coups joués, pour l'alerte et le bilan.
 
-use std::sync::OnceLock;
-use std::time::Instant;
+use std::cell::Cell;
 
 use engine::judge::{Class, Theme, Verdict, judge, path, win_chance};
 use engine::{Evaluation, Game, Position, Searcher, legal_moves};
 
+/// Horloge simulée : le moteur la consulte tous les 1 024 nœuds, et elle avance alors d'une demi-milliseconde.
+/// Même recherche, donc même résultat, sur une machine rapide ou lente.
 fn now_ms() -> f64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    thread_local!(static NOW: Cell<f64> = const { Cell::new(0.0) });
+    NOW.set(NOW.get() + 0.5);
+    NOW.get()
 }
 
 fn verdict(fen: &str, uci: &str) -> Verdict {

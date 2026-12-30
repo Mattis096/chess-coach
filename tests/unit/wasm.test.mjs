@@ -188,8 +188,11 @@ test('un coup de théorie n’est jamais une faute', () => {
   assert.equal(v.next, afterE4);
 });
 
-test('gaffe trop lointaine pour être vue tout de suite : la suite de la partie la révèle', () => {
+test('gaffe trop lointaine pour être vue tout de suite : la suite de la partie la révèle', (t) => {
   // 36… bxa4 perd par 37. Fxh6, mat en 5. En une seconde, le moteur la juge parfois « bonne ».
+  // Horloge simulée, consultée tous les 1 024 nœuds : même résultat sur une machine rapide ou lente.
+  let now = 0;
+  t.mock.method(performance, 'now', () => (now += 0.5));
   const moves = `e4 c6 d4 d5 e5 Bf5 Nf3 e6 c4 Na6 a3 Ne7 Nc3 Nc7 h3 dxc4 Bxc4 Ned5 O-O Be7 Bd3 Bxd3
     Qxd3 O-O Ne4 h6 Bd2 a5 Qb3 Ra7 a4 Nb4 Rfc1 Ncd5 Qd1 Ra8 Qe2 Qb6 Nc5 Qc7 b3 Rad8 Ne4 b6 Rc4 Rd7
     Rac1 Qa7 Ra1 Qa6 Ne1 Qa7 Qg4 Kh8 Ng3 Rfd8 Nf3 Qb7 Nh5 Bf8 Qh4 Be7 Qg3 Bf8 Qh4 b5 Rcc1 Nd3 Rd1
