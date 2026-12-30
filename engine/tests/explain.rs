@@ -105,8 +105,13 @@ fn aucune_affirmation_fausse() {
     let mut searcher = Searcher::new(Classical::new(), 8, now_ms);
     let mut seed = 0xC0ACu64;
     let mut stated = 0;
-    for _ in 0..14 {
+    for round in 0..16 {
         let mut game = Game::new(Position::startpos());
+        if round >= 14 {
+            // Chess960, avec des roques possibles dès le départ.
+            let fen = "1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1";
+            game = Game::from_fen(fen).unwrap();
+        }
         for ply in 0..70 {
             let moves = legal_moves(&game.pos);
             if moves.is_empty() {
@@ -147,7 +152,7 @@ fn aucune_affirmation_fausse() {
                         assert!(at.len() >= 2, "{context}");
                         for sq in at {
                             let hits = after.attackers_to(sq, after.occupied());
-                            assert!(hits.has(best.to()), "{context}");
+                            assert!(hits.has(game.pos.landing(best)), "{context}");
                             assert_eq!(after.piece_on(sq).color(), Some(after.side()), "{context}");
                         }
                     }

@@ -53,6 +53,8 @@
         getFEN() { spy.reads++; return state.fen; },
         getTurn() { spy.reads++; return state.turn ?? (state.fen.split(' ')[1] === 'w' ? 1 : 2); },
         getPlayingAs() { spy.reads++; return state.playingAs; },
+        // Le départ n'y est écrit que s'il n'est pas classique : Chess960, ou position choisie.
+        getHeaders() { spy.reads++; return state.start ? { SetUp: '1', FEN: state.start } : {}; },
         // Le vrai objet sait jouer des coups : y toucher serait une faute.
         move() { spy.calls.push('move'); },
         load() { spy.calls.push('load'); },

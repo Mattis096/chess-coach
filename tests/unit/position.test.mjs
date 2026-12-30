@@ -81,3 +81,32 @@ test('choix de la pièce de promotion : la position affichée reste la même', (
   assert.ok(!P.isPromoting(board, add('R', 'c2').filter((p) => p.square !== at('b1')), 2), 'pion pris');
   assert.ok(!P.isPromoting(board, others.filter((p) => p.piece !== 'b'), 2));
 });
+
+test('Chess960 : droits de roque par colonnes, relevés sur chess.com', () => {
+  const fen = 'qbnnrkbr/pppppppp/8/8/8/8/PPPPPPPP/QBNNRKBR w HEhe - 0 1';
+  assert.equal(P.parseFen(fen).fen, fen);
+  const rights = (text) => P.parseFen(fen.replace('HEhe', text))?.fen.split(' ')[2];
+  assert.equal(rights('Eh'), 'Eh');
+  assert.equal(rights('e'), 'e');
+  // Pas de tour en a1 ; écriture classique alors que le roi n'est pas en e1.
+  assert.equal(rights('HAhe'), 'Hhe');
+  assert.equal(rights('KQkq'), '-');
+  for (const bad of ['HEG', 'heHE', 'HQ', 'Ii', '']) assert.equal(rights(bad), undefined, bad);
+});
+
+test('droits de roque impossibles retirés, comme le fait le moteur', () => {
+  const rights = (row, text) => P.parseFen(`r3k2r/8/8/8/8/8/8/${row} w ${text} - 0 1`).fen.split(' ')[2];
+  assert.equal(rights('R3K2R', 'KQkq'), 'KQkq');
+  assert.equal(rights('4K2R', 'KQkq'), 'Kkq');
+  assert.equal(rights('R2K3R', 'KQkq'), 'kq');
+  assert.equal(P.parseFen('4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1').fen, '4k3/8/8/8/8/8/8/4K3 w - - 0 1');
+});
+
+test('roque de Chess960 : la tour visée, et la case du roi', () => {
+  const { board } = P.parseFen('1r3kr1/8/8/8/8/8/8/1R3KR1 w GBgb - 0 1');
+  assert.deepEqual(P.castlingOntoRook(board, 'f1g1'), { rook: 6, king: 6 });
+  assert.deepEqual(P.castlingOntoRook(board, 'f1b1'), { rook: 1, king: 2 });
+  assert.deepEqual(P.castlingOntoRook(board, 'f8b8'), { rook: 57, king: 58 });
+  // Un coup de roi, un coup de tour, une prise de tour : pas des roques.
+  for (const move of ['f1e1', 'b1a1', 'b1b8']) assert.equal(P.castlingOntoRook(board, move), null);
+});

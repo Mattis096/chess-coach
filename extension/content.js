@@ -11,6 +11,7 @@
   const { createPanel } = globalThis.ChessCoachPanel;
   const { createReview, applyVerdict, toRecord, fromRecord, JUDGE_MS } = globalThis.ChessCoachReview;
 
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const URL_CHECK_MS = 250;
   /** Laisse finir l'animation d'un coup avant de lire la position. */
   const SETTLE_MS = 200;
@@ -103,6 +104,8 @@
       /** Position affichée : { fen, board, ply, uncertain } ou null. */
       current: null,
       playingAs: null,
+      /** Départ de la partie : FEN, ou '' s'il est classique. Nul : pas encore lu. */
+      start: null,
       myTurn: false,
       journal: createJournal(),
       /** Partie en cours, telle qu'elle sera enregistrée. */
@@ -118,7 +121,7 @@
       opening: null,
       /** Demi-coup dont parle l'alerte affichée. */
       alertPly: null,
-      /** Dernière liste de coups rejouée : { moves, fen }. Évite de déranger le moteur. */
+      /** Dernière liste de coups rejouée : { moves, start, fen }. Évite de déranger le moteur. */
       replayed: null,
       /** Recherche en cours : { id, kind }. Une seule à la fois. */
       job: null,
@@ -303,6 +306,7 @@
     const shown = Position.boardFromPieces(pieces);
     const side = state?.playingAs;
     const playingAs = side === 1 || side === 2 ? side : null;
+    readStart(state?.start);
 
     if (state?.fen) {
       const parsed = Position.parseFen(state.fen);
@@ -325,12 +329,13 @@
     if (moves) {
       const mine = session;
       const text = moves.join(' ');
-      if (mine.replayed?.moves !== text) {
-        const reply = await send({ type: 'replay', moves: text });
+      const start = mine.start ?? '';
+      if (mine.replayed?.moves !== text || mine.replayed.start !== start) {
+        const reply = await send({ type: 'replay', moves: text, start });
         if (session !== mine) return { problem: '' };
         // Une panne passagère ne doit pas être retenue comme une liste illisible.
         if (!reply.ok && reply.cancelled) return { problem: '', retry: true };
-        mine.replayed = { moves: text, fen: reply.ok ? reply.fen : null };
+        mine.replayed = { moves: text, start, fen: reply.ok ? reply.fen : null };
       }
       const parsed = Position.parseFen(mine.replayed.fen);
       if (parsed && matches(parsed.board, pieces, parsed.side)) {
@@ -342,6 +347,37 @@
     const parsed = Position.parseFen(Position.guessFen(shown, guessedSide));
     if (!parsed) return { problem: 'Position illisible : aucun conseil.', retry: true };
     return { position: { ...parsed, uncertain: true }, playingAs: guessedSide };
+  }
+
+  /** Départ de la partie, donné par la page. Un autre départ, c'est une autre partie. */
+  function readStart(text) {
+    if (typeof text !== 'string') return;
+    const start = Position.parseFen(text)?.fen ?? '';
+    // Écrit ou non, le départ classique est le même.
+    const known = start === START ? '' : start;
+    const changed = session.start !== null && session.start !== known;
+    session.start = known;
+    if (!changed) return;
+    // Les numéros de coups des deux parties n'ont aucun rapport : rien ne doit les mélanger.
+    setPosition(null);
+    // Nouveau journal, et non l'ancien vidé : un bilan ouvert montre peut-être encore l'autre partie.
+    session.journal = createJournal();
+    session.game = newGame();
+    session.finished = null;
+    session.sawStart = false;
+    session.panel.setAlert(null);
+    session.panel.setComment(null);
+    session.panel.setMoves([]);
+    session.panel.setOpening(null);
+  }
+
+  /** Demi-coup du départ : 2 en partie classique, autre chose si la position a été choisie. */
+  const firstPly = () => Position.parseFen(session.start || START).ply;
+
+  /** Le joueur a joué au moins un coup, même si on ne l'a pas vu. */
+  function hasPlayed(mine) {
+    const first = Position.parseFen(mine.start || START);
+    return mine.journal.last() > first.ply + (first.side === mine.playingAs ? 0 : 1);
   }
 
   async function refresh() {
@@ -693,7 +729,7 @@
     const mine = session;
     const { fen } = mine.current;
     // La page a pu changer sans que l'observateur ait encore réagi : relit avant d'afficher.
-    const latest = (await askPage())?.fen;
+    const latest = Position.parseFen((await askPage())?.fen)?.fen;
     if (!allowed()) return checkUrl();
     if (session !== mine || mine.current?.fen !== fen || mine.wanted < level || !available(level)) return;
     if (latest && latest !== fen) {
@@ -719,6 +755,8 @@
     if (level >= MOVE && result.move[4]) {
       lines.push({ text: `Promotion : choisis ${PROMOTIONS[result.move[4]]}.`, strong: true });
     }
+    const castling = level >= MOVE && Position.castlingOntoRook(current.board, result.move);
+    if (castling) lines.push({ text: `Roque avec la tour en ${result.move.slice(2, 4)}.`, strong: true });
     if (level >= MOVE && result.lines?.length > 0) {
       const names = worthy(result).map((l) => `${l.san} (${Texts.formatScore(l.score)})`);
       lines.push({
@@ -766,7 +804,8 @@
   function record(position) {
     const { journal, playingAs } = session;
     const last = journal.last();
-    if (position.ply <= 3 && last > 3) session.sawStart = true;
+    const early = firstPly() + 1;
+    if (position.ply <= early && last > early) session.sawStart = true;
     const fresh = journal.add(position);
     const rewound = fresh && position.ply <= last;
     const otherSide = session.game.side !== undefined && session.game.side !== playingAs;
@@ -803,7 +842,7 @@
     const mine = session;
     clearTimeout(mine.saving);
     mine.saving = setTimeout(() => {
-      if (!chrome.runtime?.id || session !== mine || !mine.ready || mine.journal.last() < mine.playingAs + 2) return;
+      if (!chrome.runtime?.id || session !== mine || !mine.ready || !hasPlayed(mine)) return;
       store.save(toRecord(liveGame())).catch(() => {});
     }, SAVE_MS);
   }
@@ -821,7 +860,7 @@
     const at = (ply) => saved.positions.find((p) => p.ply === ply);
     const start = (fen) => fen.split(' ').slice(0, 3).join(' ');
     const agrees = known.every(({ ply, fen }) => !at(ply) || start(at(ply).fen) === start(fen));
-    if (!agrees || old.ply < 4) return;
+    if (!agrees || old.ply < firstPly() + 2) return;
     // Partie finie : seule sa dernière position la désigne encore. Une autre peut commencer pareil.
     if (saved.result && old.ply !== position.ply) return;
     if (!at(position.ply)) {
@@ -844,13 +883,13 @@
     if (!mine.panel.isOpen()) return;
     // Rien ne mène ici : page rechargée, peut-être après un bref passage par la position de départ.
     const linked = mine.journal.before(position.ply).some((old) => old.ply >= position.ply - 2);
-    if (position.ply > 3 && !linked) await resume(position);
+    if (position.ply > firstPly() + 1 && !linked) await resume(position);
     if (session !== mine) return;
     mine.ready = true;
     // La position suivante a déjà lancé sa propre lecture.
     if (mine.current !== position) return;
     // Arrivée en cours de partie : la liste de coups de la page donne le début.
-    if (position.ply > 2 && mine.journal.before(position.ply).length === 0) {
+    if (position.ply > firstPly() && mine.journal.before(position.ply).length === 0) {
       await recoverMoves();
       if (session !== mine || mine.current !== position) return;
     }
@@ -940,15 +979,13 @@
   }
 
   function showReviewButton() {
-    const { journal, playingAs, panel } = session;
-    // Le joueur a joué au moins un coup, même si on ne l'a pas vu : la liste de coups de la
-    // page permettra peut-être de le retrouver.
-    panel.setReviewButton('Bilan de la partie', Boolean(playingAs) && journal.last() >= playingAs + 2);
+    // Même un coup qu'on n'a pas vu : la liste de coups de la page permettra peut-être de le retrouver.
+    session.panel.setReviewButton('Bilan de la partie', Boolean(session.playingAs) && hasPlayed(session));
   }
 
   async function openReview() {
     const mine = session;
-    if (!mine.playingAs || mine.review.isOpen() || mine.journal.last() < mine.playingAs + 2) return;
+    if (!mine.playingAs || mine.review.isOpen() || !hasPlayed(mine)) return;
     mine.panel.setReviewButton('Bilan…', false);
     await recoverMoves();
     if (session === mine) mine.review.open(liveGame());
@@ -963,7 +1000,7 @@
     const list = document.querySelector('wc-simple-move-list, wc-move-list');
     const moves = list && Position.readMoveList(list);
     if (!moves) return;
-    const reply = await send({ type: 'replay', moves: moves.join(' ') });
+    const reply = await send({ type: 'replay', moves: moves.join(' '), start: mine.start ?? '' });
     if (session !== mine || !reply.ok) return;
     const line = reply.fens.map(Position.parseFen);
     if (line.includes(null)) return;

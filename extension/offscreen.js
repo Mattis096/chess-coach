@@ -11,7 +11,7 @@ const stopFlag = shared && new Int32Array(shared);
 /** Sans recherche, donc instantané : répondu ici, sans attendre le Worker. */
 const INSTANT = {
   opening: ({ fens }) => opening(fens.join('\n')),
-  replay: ({ moves }) => replay(moves),
+  replay: ({ moves, start }) => replay(moves, start ?? ''),
   legal: ({ fen }) => legal(fen),
   threats: ({ fen, victim }) => threats(fen, victim),
 };

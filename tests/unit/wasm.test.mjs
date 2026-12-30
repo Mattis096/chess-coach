@@ -3,13 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Engine, initSync, legal, opening, replay, setHooks, signature, threats } from '../../extension/moteur/moteur.js';
+import { Engine, initSync, legal, opening, replay as replayFrom, setHooks, signature, threats } from '../../extension/moteur/moteur.js';
 for (const name of ['position', 'notation', 'journal', 'games', 'texts', 'store', 'review']) {
   await import(`../../extension/${name}.js`);
 }
 
 const root = new URL('../../', import.meta.url);
 initSync({ module: readFileSync(new URL('extension/moteur/moteur_bg.wasm', root)) });
+const replay = (moves, start = '') => replayFrom(moves, start);
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 test('même arbre de recherche en WASM et en natif', () => {
@@ -217,4 +218,24 @@ test('gaffe trop lointaine pour être vue tout de suite : la suite de la partie 
   for (const ply of judged) {
     assert.ok(judged.filter((other) => other === ply).length <= 2, `jugé plus de deux fois : ${judged}`);
   }
+});
+
+test('position choisie et Chess960 : rejeu depuis le bon départ, écrit comme l’extension le lit', () => {
+  const { parseFen } = globalThis.ChessCoachPosition;
+  const chosen = 'rn2kbnr/pp2pppp/1q6/2p1b3/5p2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  assert.equal(JSON.parse(replay('Nf3', chosen)).fen, 'rn2kbnr/pp2pppp/1q6/2p1b3/5p2/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1');
+
+  const random = 'qbnnrkbr/pppppppp/8/8/8/8/PPPPPPPP/QBNNRKBR w HEhe - 0 1';
+  const { ok, fens } = JSON.parse(replay('f3 f6 Bf2 e6 d3 d6 O-O c5', random));
+  assert.ok(ok);
+  for (const fen of fens) assert.equal(parseFen(fen)?.fen, fen);
+  // Le roque est retrouvé entre deux positions, et noté vers la tour.
+  const { played, name } = JSON.parse(opening(fens.join('\n')));
+  assert.deepEqual(played.slice(-2).map((p) => [p.move, p.san]), [['f1h1', 'O-O'], ['c7c5', 'c5']]);
+  assert.equal(name, null);
+  assert.ok(JSON.parse(legal(fens.at(-3))).moves.includes('f1h1'));
+
+  const engine = new Engine(8);
+  const verdict = JSON.parse(engine.judge(fens.at(-3), fens.at(-2), fens.slice(0, -3).join('\n'), 200));
+  assert.ok(verdict.ok && verdict.playedSan === 'O-O' && verdict.next === fens.at(-2), JSON.stringify(verdict));
 });

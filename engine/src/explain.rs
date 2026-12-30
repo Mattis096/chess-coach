@@ -218,7 +218,7 @@ pub fn explain<E: Evaluator>(
     let promise =
         pass(&next).and_then(|g| probe(searcher, &g, budget_ms * 0.2).map(|p| (g.pos, p)));
 
-    let ctx = Context { pos, after: &after, mv, mover, main: &main };
+    let ctx = Context { pos, after: &after, mv, to: pos.landing(mv), mover, main: &main };
     let mut reasons = Vec::new();
     let mates_now = main.mates() == Some(1);
 
@@ -251,6 +251,8 @@ struct Context<'a> {
     pos: &'a Position,
     after: &'a Position,
     mv: Move,
+    /// Case où arrive la pièce jouée.
+    to: Square,
     mover: PieceType,
     main: &'a Probe,
 }
@@ -299,7 +301,7 @@ impl Context<'_> {
         let checkers = self.pos.checkers();
         let from = checkers.first();
         let checker = self.pos.piece_on(from).kind().unwrap_or(PieceType::Pawn);
-        let text = if checkers.has(self.mv.to()) || self.mv.is_en_passant() {
+        let text = if checkers.has(self.to) || self.mv.is_en_passant() {
             format!("Pare l'échec en capturant {}.", the_at(checker, from))
         } else if self.mover == PieceType::King {
             "Sort le roi de l'échec.".into()
@@ -326,7 +328,7 @@ impl Context<'_> {
         }
         // La pièce jouée était elle-même la cible, et elle ne l'est plus.
         if threat.is_capture() && threat.to() == self.mv.from() && see(passed, threat) > 0 {
-            let exposed = best_capture_on(self.after, self.mv.to()).is_some_and(|(_, s)| s > 0);
+            let exposed = best_capture_on(self.after, self.to).is_some_and(|(_, s)| s > 0);
             if !exposed && !self.mv.is_capture() {
                 let attacker = passed.piece_on(threat.from()).kind().unwrap_or(PieceType::Pawn);
                 let text = format!(
@@ -352,9 +354,9 @@ impl Context<'_> {
         let Some(victim) = self.pos.captured(self.mv).filter(|_| self.mv.is_capture()) else {
             return;
         };
-        let target = the_at(victim, self.mv.to());
+        let target = the_at(victim, self.to);
         let balance = see(self.pos, self.mv);
-        let recapture = best_capture_on(self.after, self.mv.to()).is_some();
+        let recapture = best_capture_on(self.after, self.to).is_some();
         // Preuve : le gain tient dans la variante, une fois l'échange immédiat terminé.
         let settled = gain_along(self.pos, &self.main.pv[..self.main.pv.len().min(4)]);
         let expected = balance.min(value(victim)) - 60;
@@ -363,7 +365,7 @@ impl Context<'_> {
         let (kind, text) = if !recapture && confirmed {
             // Une case peut être défendue par une pièce clouée, ou par un roi qui n'y a pas accès.
             let occ = self.after.occupied();
-            let guarded = self.after.attackers_to(self.mv.to(), occ).intersects(self.after.us());
+            let guarded = self.after.attackers_to(self.to, occ).intersects(self.after.us());
             let text = if guarded {
                 format!("Prend {target}, sans reprise possible.")
             } else {
@@ -401,7 +403,7 @@ impl Context<'_> {
         let us = self.pos.side();
         let piece = self.mv.promotion().unwrap_or(self.mover);
         let hits =
-            attacks::piece(piece, us, self.mv.to(), self.after.occupied()) & self.after.color(!us);
+            attacks::piece(piece, us, self.to, self.after.occupied()) & self.after.color(!us);
         let mut targets: Vec<(PieceType, Square)> = Vec::new();
         for sq in hits {
             let Some(kind) = self.after.piece_on(sq).kind() else { continue };
@@ -416,7 +418,7 @@ impl Context<'_> {
                 targets.push((kind, sq));
             }
         }
-        let safe = best_capture_on(self.after, self.mv.to()).is_none_or(|(_, s)| s <= 0);
+        let safe = best_capture_on(self.after, self.to).is_none_or(|(_, s)| s <= 0);
         if targets.len() < 2 || !safe || !self.main.wins_material() {
             return;
         }
@@ -443,9 +445,9 @@ impl Context<'_> {
         for sq in fresh {
             let Some(kind) = self.after.piece_on(sq).kind() else { continue };
             // La pièce qui cloue doit être celle qui vient de bouger, et tenir sa case.
-            let by_mover = attacks::line(king, sq).has(self.mv.to())
-                && attacks::between(king, self.mv.to()).has(sq);
-            let safe = best_capture_on(self.after, self.mv.to()).is_none_or(|(_, s)| s <= 0);
+            let by_mover =
+                attacks::line(king, sq).has(self.to) && attacks::between(king, self.to).has(sq);
+            let safe = best_capture_on(self.after, self.to).is_none_or(|(_, s)| s <= 0);
             if by_mover && safe {
                 let text = format!("Cloue {} sur son roi.", the_at(kind, sq));
                 return out.push(Reason { kind: Kind::Pin, text });
@@ -455,7 +457,7 @@ impl Context<'_> {
         if !matches!(piece, PieceType::Bishop | PieceType::Rook | PieceType::Queen) {
             return;
         }
-        let from = self.mv.to();
+        let from = self.to;
         let occ = self.after.occupied();
         let enemy = self.after.color(!us) & !pawns;
         let direct = attacks::piece(piece, us, from, occ);
@@ -542,7 +544,7 @@ impl Context<'_> {
         let checkers = self.after.checkers();
         let text = if checkers.more_than_one() {
             "Donne un échec double : le roi doit bouger."
-        } else if !checkers.has(self.mv.to()) {
+        } else if !checkers.has(self.to) {
             "Donne un échec à la découverte."
         } else if out.is_empty() {
             // Un échec simple n'est pas une raison en soi.

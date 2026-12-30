@@ -3,9 +3,7 @@
 use std::ops::Deref;
 
 use crate::attacks;
-use crate::position::{
-    BLACK_KING_SIDE, BLACK_QUEEN_SIDE, Position, WHITE_KING_SIDE, WHITE_QUEEN_SIDE,
-};
+use crate::position::Position;
 use crate::types::{Bitboard, Color, Move, PieceType, Square};
 
 /// Le maximum connu pour une position légale est 218 coups.
@@ -179,22 +177,28 @@ fn push_pawn<const TACTICAL: bool>(
     }
 }
 
+/// Roques, classiques ou de Chess960 : seules les cases de départ changent.
 fn generate_castling(pos: &Position, list: &mut MoveList) {
     let us = pos.side();
-    let (rank, king_side, queen_side) = match us {
-        Color::White => (0, WHITE_KING_SIDE, WHITE_QUEEN_SIDE),
-        Color::Black => (7, BLACK_KING_SIDE, BLACK_QUEEN_SIDE),
-    };
-    let from = Square::new(4, rank);
-    let occ = pos.occupied();
-    let safe = |file| !pos.attackers_to(Square::new(file, rank), occ).intersects(pos.them());
-    let empty = |files: &[u8]| files.iter().all(|&f| !occ.has(Square::new(f, rank)));
-
-    if pos.castling() & king_side != 0 && empty(&[5, 6]) && safe(5) && safe(6) {
-        list.push(Move::new(from, Square::new(6, rank), Move::CASTLE_KING));
-    }
-    if pos.castling() & queen_side != 0 && empty(&[1, 2, 3]) && safe(3) && safe(2) {
-        list.push(Move::new(from, Square::new(2, rank), Move::CASTLE_QUEEN));
+    let king = pos.king(us);
+    for (queen_side, flag) in [(false, Move::CASTLE_KING), (true, Move::CASTLE_QUEEN)] {
+        if pos.castling() & 1 << (2 * us.idx() + usize::from(queen_side)) == 0 {
+            continue;
+        }
+        let (king_to, rook, rook_to) = pos.castling_squares(us, queen_side);
+        let walk = attacks::between(king, king_to) | king_to.bb();
+        let slide = attacks::between(rook, rook_to) | rook_to.bb();
+        // Ni le roi ni la tour ne gênent leur propre roque. Sans elle, une pièce adverse peut
+        // attaquer l'arrivée du roi : elle était clouée sur la rangée.
+        let others = pos.occupied() & !king.bb() & !rook.bb();
+        if (walk | slide).intersects(others) {
+            continue;
+        }
+        let mut walk = walk;
+        if !walk.any(|sq| pos.attackers_to(sq, others).intersects(pos.them())) {
+            let to = if pos.chess960() { rook } else { king_to };
+            list.push(Move::new(king, to, flag));
+        }
     }
 }
 

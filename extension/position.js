@@ -1,7 +1,7 @@
 // Fonctions pures sur les positions : validation du FEN, lecture des classes CSS, géométrie.
 (() => {
   const FEN =
-    /^([pnbrqkPNBRQK1-8]+(?:\/[pnbrqkPNBRQK1-8]+){7}) ([wb]) (-|K?Q?k?q?) (-|[a-h][36]) (\d{1,3}) (\d{1,4})$/;
+    /^([pnbrqkPNBRQK1-8]+(?:\/[pnbrqkPNBRQK1-8]+){7}) ([wb]) (-|K?Q?k?q?|[A-H]{0,2}[a-h]{0,2}) (-|[a-h][36]) (\d{1,3}) (\d{1,4})$/;
 
   /** Tableau de 64 cases (a1 = 0) ou `null` si la description est invalide. */
   function parsePlacement(text) {
@@ -24,6 +24,23 @@
     return kings('K') === 1 && kings('k') === 1 ? board : null;
   }
 
+  /**
+   * Droits de roque sans ceux que les pièces rendent impossibles, comme le moteur les écrit : une
+   * position choisie par le joueur peut en annoncer trop. `HEhe` (Chess960) : colonnes des tours.
+   */
+  function possibleRights(rights, board) {
+    const kept = [...rights].filter((c) => {
+      const white = c === c.toUpperCase();
+      const home = white ? 0 : 56;
+      const king = board.indexOf(white ? 'K' : 'k') - home;
+      const classical = { k: 7, q: 0 }[c.toLowerCase()];
+      const file = classical ?? c.toLowerCase().charCodeAt(0) - 97;
+      return board[home + file] === (white ? 'R' : 'r')
+        && (classical === undefined ? king >= 0 && king < 8 : king === 4);
+    });
+    return kept.join('') || '-';
+  }
+
   /** Validation stricte d'un FEN venu de la page. Le moteur le revalide de son côté. */
   function parseFen(text) {
     if (typeof text !== 'string' || text.length > 100) return null;
@@ -32,7 +49,9 @@
     const board = parsePlacement(m[1]);
     if (!board) return null;
     const side = m[2] === 'w' ? 1 : 2;
-    return { fen: text, placement: m[1], board, side, ply: 2 * Number(m[6]) + (side - 1) };
+    const fields = text.split(' ');
+    if (m[3] !== '-') fields[2] = possibleRights(m[3], board);
+    return { fen: fields.join(' '), placement: m[1], board, side, ply: 2 * Number(m[6]) + (side - 1) };
   }
 
   /** `piece wn square-71` → { piece: 'N', square: 6 }. `null` si la classe est incomplète. */
@@ -105,6 +124,19 @@
     return `${placementOf(board)} ${side === 1 ? 'w' : 'b'} ${castling || '-'} - 0 1`;
   }
 
+  const squareIndex = (name) => (Number(name[1]) - 1) * 8 + name.charCodeAt(0) - 97;
+
+  /**
+   * Un roque de Chess960 est noté du roi vers sa tour : seul coup vers une pièce de son camp.
+   * Renvoie { rook, king } : case de la tour, et case où arrive le roi. `null` pour tout autre coup.
+   */
+  function castlingOntoRook(board, uci) {
+    const [from, to] = [squareIndex(uci.slice(0, 2)), squareIndex(uci.slice(2, 4))];
+    const [king, rook] = [board[from], board[to]];
+    if (!((king === 'K' && rook === 'R') || (king === 'k' && rook === 'r'))) return null;
+    return { rook: to, king: from - (from % 8) + (to > from ? 6 : 2) };
+  }
+
   /** Centre d'une case en pixels, par rapport au coin haut gauche de l'échiquier. */
   function squareCenter(square, size, flipped) {
     const file = square % 8;
@@ -175,6 +207,7 @@
     isPromoting,
     placementOf,
     guessFen,
+    castlingOntoRook,
     squareCenter,
     detectFlipped,
     readMoveList,

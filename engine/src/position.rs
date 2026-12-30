@@ -10,22 +10,8 @@ use crate::zobrist;
 
 pub const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-pub const WHITE_KING_SIDE: u8 = 1;
-pub const WHITE_QUEEN_SIDE: u8 = 2;
-pub const BLACK_KING_SIDE: u8 = 4;
-pub const BLACK_QUEEN_SIDE: u8 = 8;
-
-/// Droits de roque conservés quand un coup part de cette case ou y arrive.
-static CASTLING_KEPT: [u8; 64] = {
-    let mut t = [15u8; 64];
-    t[0] = 15 & !WHITE_QUEEN_SIDE;
-    t[7] = 15 & !WHITE_KING_SIDE;
-    t[4] = 15 & !(WHITE_KING_SIDE | WHITE_QUEEN_SIDE);
-    t[56] = 15 & !BLACK_QUEEN_SIDE;
-    t[63] = 15 & !BLACK_KING_SIDE;
-    t[60] = 15 & !(BLACK_KING_SIDE | BLACK_QUEEN_SIDE);
-    t
-};
+/// Tours de roque des parties classiques, dans l'ordre des droits : `K`, `Q`, `k`, `q`.
+const CLASSICAL_ROOKS: [Square; 4] = [Square(7), Square(0), Square(63), Square(56)];
 
 #[derive(Clone, Copy)]
 pub struct Position {
@@ -33,7 +19,12 @@ pub struct Position {
     by_color: [Bitboard; 2],
     board: [Piece; 64],
     side: Color,
+    /// Droits de roque, un bit chacun : `K`, `Q`, `k`, `q`.
     castling: u8,
+    /// Case de départ de la tour de chaque droit de roque.
+    castling_rooks: [Square; 4],
+    /// Chess960 : droits notés par la colonne des tours, et roque noté du roi vers sa tour.
+    chess960: bool,
     /// Case de prise en passant, seulement si la prise est réellement légale.
     en_passant: Option<Square>,
     halfmove: u16,
@@ -95,6 +86,8 @@ impl Position {
             board: [Piece::NONE; 64],
             side: Color::White,
             castling: 0,
+            castling_rooks: CLASSICAL_ROOKS,
+            chess960: false,
             en_passant: None,
             halfmove: 0,
             fullmove: 1,
@@ -146,18 +139,31 @@ impl Position {
         };
 
         if fields[2] != "-" {
+            // `HAha` : colonnes des tours, en Chess960. Les deux écritures ne se mélangent pas.
+            pos.chess960 = fields[2].chars().all(|c| matches!(c, 'A'..='H' | 'a'..='h'));
             for c in fields[2].chars() {
-                let bit = match c {
-                    'K' => WHITE_KING_SIDE,
-                    'Q' => WHITE_QUEEN_SIDE,
-                    'k' => BLACK_KING_SIDE,
-                    'q' => BLACK_QUEEN_SIDE,
+                let right = match c {
+                    'K' => 0,
+                    'Q' => 1,
+                    'k' => 2,
+                    'q' => 3,
+                    _ if pos.chess960 => {
+                        let (color, first, rank) = match c.is_ascii_uppercase() {
+                            true => (Color::White, b'A', 0),
+                            false => (Color::Black, b'a', 7),
+                        };
+                        let rook = Square::new(c as u8 - first, rank);
+                        let queen_side = rook.file() < pos.king(color).file();
+                        let right = 2 * color.idx() + usize::from(queen_side);
+                        pos.castling_rooks[right] = rook;
+                        right
+                    }
                     _ => return Err(FenError::Castling),
                 };
-                if pos.castling & bit != 0 {
+                if pos.castling & 1 << right != 0 {
                     return Err(FenError::Castling);
                 }
-                pos.castling |= bit;
+                pos.castling |= 1 << right;
             }
             if fields[2].is_empty() {
                 return Err(FenError::Castling);
@@ -222,16 +228,12 @@ impl Position {
     }
 
     fn drop_impossible_castling(&mut self) {
-        for (bit, king, rook, color) in [
-            (WHITE_KING_SIDE, 4, 7, Color::White),
-            (WHITE_QUEEN_SIDE, 4, 0, Color::White),
-            (BLACK_KING_SIDE, 60, 63, Color::Black),
-            (BLACK_QUEEN_SIDE, 60, 56, Color::Black),
-        ] {
-            if self.board[king] != Piece::new(color, PieceType::King)
-                || self.board[rook] != Piece::new(color, PieceType::Rook)
-            {
-                self.castling &= !bit;
+        for (right, rook) in self.castling_rooks.into_iter().enumerate() {
+            let color = if right < 2 { Color::White } else { Color::Black };
+            let king = self.king(color);
+            let home = king.rank() == rook.rank() && (self.chess960 || king.file() == 4);
+            if !home || self.piece_on(rook) != Piece::new(color, PieceType::Rook) {
+                self.castling &= !(1 << right);
             }
         }
     }
@@ -263,10 +265,16 @@ impl Position {
         if self.castling == 0 {
             out.push('-');
         }
-        for (bit, c) in [(1, 'K'), (2, 'Q'), (4, 'k'), (8, 'q')] {
-            if self.castling & bit != 0 {
-                out.push(c);
+        for (right, c) in ['K', 'Q', 'k', 'q'].into_iter().enumerate() {
+            if self.castling & 1 << right == 0 {
+                continue;
             }
+            let file = self.castling_rooks[right].file();
+            out.push(match (self.chess960, right < 2) {
+                (false, _) => c,
+                (true, true) => (b'A' + file) as char,
+                (true, false) => (b'a' + file) as char,
+            });
         }
         match self.en_passant {
             Some(sq) => out.push_str(&format!(" {sq}")),
@@ -301,6 +309,27 @@ impl Position {
     #[inline(always)]
     pub fn castling(&self) -> u8 {
         self.castling
+    }
+    /// Les droits de roque sont-ils ceux d'une partie de Chess960 ?
+    #[inline(always)]
+    pub fn chess960(&self) -> bool {
+        self.chess960
+    }
+    /// Roque d'un côté : (arrivée du roi, départ de la tour, arrivée de la tour).
+    #[inline(always)]
+    pub fn castling_squares(&self, color: Color, queen_side: bool) -> (Square, Square, Square) {
+        let rook = self.castling_rooks[2 * color.idx() + usize::from(queen_side)];
+        let (king_to, rook_to) = if queen_side { (2, 3) } else { (6, 5) };
+        (Square::new(king_to, rook.rank()), rook, Square::new(rook_to, rook.rank()))
+    }
+    /// Case où se retrouve la pièce jouée. En Chess960, un roque est noté vers la tour.
+    #[inline(always)]
+    pub fn landing(&self, mv: Move) -> Square {
+        if mv.is_castle() {
+            self.castling_squares(self.side, mv.flag() == Move::CASTLE_QUEEN).0
+        } else {
+            mv.to()
+        }
     }
     #[inline(always)]
     pub fn en_passant(&self) -> Option<Square> {
@@ -480,19 +509,29 @@ impl Position {
             p.remove(to);
         }
         p.remove(from);
-        p.put(mv.promotion().map_or(mover, |k| Piece::new(us, k)), to);
-
         if mv.is_castle() {
-            let rank = from.rank();
-            let (rf, rt) = if mv.flag() == Move::CASTLE_KING { (7, 5) } else { (0, 3) };
-            p.remove(Square::new(rf, rank));
-            p.put(Piece::new(us, PieceType::Rook), Square::new(rt, rank));
+            // Les deux pièces quittent l'échiquier d'abord : l'une peut arriver où était l'autre.
+            let (king_to, rook, rook_to) =
+                self.castling_squares(us, mv.flag() == Move::CASTLE_QUEEN);
+            p.remove(rook);
+            p.put(mover, king_to);
+            p.put(Piece::new(us, PieceType::Rook), rook_to);
+        } else {
+            p.put(mv.promotion().map_or(mover, |k| Piece::new(us, k)), to);
         }
 
         if mv.is_capture() || mover.kind() == Some(PieceType::Pawn) {
             p.halfmove = 0;
         }
-        p.castling &= CASTLING_KEPT[from.idx()] & CASTLING_KEPT[to.idx()];
+        if p.castling != 0 {
+            if mover.kind() == Some(PieceType::King) {
+                p.castling &= !(3 << (2 * us.idx()));
+            }
+            // La tour part, ou elle est prise.
+            for (right, rook) in self.castling_rooks.into_iter().enumerate() {
+                p.castling &= !(u8::from(rook == from || rook == to) << right);
+            }
+        }
         p.fullmove += (us == Color::Black) as u16;
         p.side = !us;
         p.checkers = p.attackers_to(p.king(p.side), p.occupied()) & p.them();

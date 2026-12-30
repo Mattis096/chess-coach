@@ -259,11 +259,15 @@ pub fn signature(fen: &str, depth: i32) -> f64 {
     searcher.search(&game, Limits::depth(depth), &mut |_| {}).nodes as f64
 }
 
-/// Rejoue des coups en notation anglaise depuis la position de départ. Renvoie le FEN final et
-/// ceux de toutes les positions traversées.
+/// Rejoue des coups en notation anglaise depuis `start`, ou depuis le départ classique si elle est
+/// vide. Renvoie le FEN final et ceux de toutes les positions traversées.
 #[wasm_bindgen]
-pub fn replay(moves: &str) -> String {
-    let mut pos = Position::startpos();
+pub fn replay(moves: &str, start: &str) -> String {
+    let start = if start.is_empty() { engine::START_FEN } else { start };
+    let mut pos = match Position::from_fen(start) {
+        Ok(p) => p,
+        Err(e) => return error(&format!("position refusée : {e}")),
+    };
     let mut fens = vec![pos.to_fen()];
     for (i, text) in moves.split_whitespace().enumerate() {
         match parse_san(&pos, text) {
@@ -477,9 +481,18 @@ mod tests {
     #[test]
     fn rejeu() {
         let fen = "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq - 1 5";
-        let reply = replay("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6");
+        let reply = replay("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6", "");
         assert!(reply.starts_with(&format!("{{\"ok\":true,\"fen\":\"{fen}\",\"fens\":[")));
         assert_eq!(reply.matches(" w ").count() + reply.matches(" b ").count(), 1 + 9);
-        assert!(replay("e4 e4").contains("coup 2 illisible"));
+        assert!(replay("e4 e4", "").contains("coup 2 illisible"));
+        // Départ choisi par le joueur, puis départ de Chess960 avec un petit roque.
+        let start = "rn2kbnr/pp2pppp/1q6/2p1b3/5p2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let after = "rn2kbnr/pp2pppp/1q6/2p1b3/5p2/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1";
+        assert!(replay("Nf3", start).starts_with(&format!("{{\"ok\":true,\"fen\":\"{after}\"")));
+        let start = "qbnnrkbr/pppppppp/8/8/8/8/PPPPPPPP/QBNNRKBR w HEhe - 0 1";
+        let after = "qbnnrkbr/pp4pp/3ppp2/2p5/8/3P1P2/PPP1PBPP/QBNNRRK1";
+        let reply = replay("f3 f6 Bf2 e6 d3 d6 O-O c5", start);
+        assert!(reply.starts_with(&format!("{{\"ok\":true,\"fen\":\"{after} w he ")), "{reply}");
+        assert!(replay("e4", "x").contains("refusée"));
     }
 }

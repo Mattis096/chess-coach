@@ -130,16 +130,16 @@ impl Changes {
         let (from, to) = (mv.from(), mv.to());
         let mover = pos.piece_on(from);
         c.remove(mover, from);
-        c.add(mv.promotion().map_or(mover, |p| Piece::new(us, p)), to);
+        c.add(mv.promotion().map_or(mover, |p| Piece::new(us, p)), pos.landing(mv));
         if mv.is_en_passant() {
             c.remove(Piece::new(!us, PieceType::Pawn), to.forward(!us));
         } else if mv.is_capture() {
             c.remove(pos.piece_on(to), to);
         } else if mv.is_castle() {
             let rook = Piece::new(us, PieceType::Rook);
-            let (start, end) = if mv.flag() == Move::CASTLE_KING { (7, 5) } else { (0, 3) };
-            c.remove(rook, Square::new(start, from.rank()));
-            c.add(rook, Square::new(end, from.rank()));
+            let (_, start, end) = pos.castling_squares(us, mv.flag() == Move::CASTLE_QUEEN);
+            c.remove(rook, start);
+            c.add(rook, end);
         }
         c
     }
@@ -288,6 +288,8 @@ mod tests {
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
             "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
             "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            // Chess960 : roques où les deux pièces se croisent.
+            "1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1",
         ] {
             for _ in 0..60 {
                 let mut line = vec![Position::from_fen(fen).unwrap()];

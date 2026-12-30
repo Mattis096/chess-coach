@@ -22,6 +22,9 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
   rejugé. Export au format PGN.
 - **Exercices** : tes erreurs à rejouer sur le petit échiquier, avant de voir la réponse.
 - **Historique** : tes parties, tes fautes les plus fréquentes et ta progression.
+- **Chess960 et positions choisies**, contre un bot : mêmes aides. En Chess960, la flèche d'un roque va
+  du roi vers sa tour. Le réseau n'a appris que sur des parties classiques : il peut être un peu moins
+  précis ailleurs. Une position impossible dans une vraie partie (9 dames et 8 pions) reste refusée.
 - **En option** : thème sombre ou clair, notation française,
   anglaise ou figurines.
 

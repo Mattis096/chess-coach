@@ -79,7 +79,19 @@ Puis `copy(JSON.stringify(releves, null, 1))` et colle-moi le résultat.
 | Nouvelle partie après une autre | Deux lignes dans l'historique, pas une. |
 | Abandon, nulle par accord ou répétition | La partie reste « inachevée » : seuls le mat et le pat se lisent dans la position. |
 
-## 5. Autres modes
+## 5. Chess960 et position choisie
+
+Relevé le 30 décembre 2026 contre un bot : `getFEN()` écrit les roques `HEhe` en Chess960, et
+`getHeaders().FEN` donne le départ dans les deux modes. Reste à regarder :
+
+| Quoi | Attendu |
+|---|---|
+| Roque conseillé en Chess960 | Flèche du roi vers sa tour. Vérifier que chess.com accepte ce geste. |
+| Juste après ce roque | Le conseil suivant arrive, sans « Position illisible ». |
+| Page rechargée en cours de partie, puis bilan | Tous les coups depuis le vrai départ. |
+| Partie classique | `getHeaders()` : le départ y est absent, ou écrit comme d'habitude. |
+
+## 6. Autres modes
 
 `/practice` et les finales restent **refusés**. Pour en ajouter un, ouvre-le, lance
 `relever('nom du mode')` et vérifie qu'aucun humain ne peut se trouver en face à cette adresse.

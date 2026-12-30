@@ -161,3 +161,10 @@ test('chaque motif du moteur a son texte', () => {
   const themes = [...judge.matchAll(/Theme::\w+ => "([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(themes.sort(), Object.keys(Texts.THEME_NAMES).sort());
 });
+
+test('export PGN d’une partie de Chess960', () => {
+  const fen = 'qbnnrkbr/pppppppp/8/8/8/8/PPPPPPPP/QBNNRKBR w HEhe - 0 1';
+  const moves = Games.timeline({ side: 1, played: [{ fen, move: 'f2f3', san: 'f3', theory: false }], verdicts: [] });
+  const pgn = Games.toPgn({ ...GAME, opening: null, result: null }, moves);
+  assert.ok(pgn.includes(`[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${fen}"]`));
+});

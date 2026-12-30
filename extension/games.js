@@ -211,7 +211,11 @@
     ];
     if (opening) tags.push(tag('ECO', opening.code), tag('Opening', opening.name));
     const first = moves[0]?.fen;
-    if (first && !first.startsWith(START)) tags.push(tag('SetUp', '1'), tag('FEN', first));
+    if (first && !first.startsWith(START)) {
+      // Colonnes des tours au lieu de `KQkq` : sans la variante, un logiciel refuserait le roque.
+      if (/[a-h]/i.test(first.split(' ')[2])) tags.push(tag('Variant', 'Chess960'));
+      tags.push(tag('SetUp', '1'), tag('FEN', first));
+    }
 
     const words = [];
     let numbered = false;

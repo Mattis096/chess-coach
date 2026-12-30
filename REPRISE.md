@@ -5,7 +5,7 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (58 tests Rust, 47 Node, 61 dans Chromium, tous verts au moment du commit) :
+Fait et testé (62 tests Rust, 52 Node, 65 dans Chromium, tous verts au moment du commit) :
 
 - moteur avec le réseau `h2`, accepté au SPRT contre `h1` ;
 - quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
@@ -13,6 +13,7 @@ Fait et testé (58 tests Rust, 47 Node, 61 dans Chromium, tous verts au moment d
 - un coup dont le jugement est contredit par la suite de la partie est rejugé, une seule fois ;
 - trois coups proposés, menaces adverses en rouge, et cinq interrupteurs d'aides dans le panneau ;
 - panneau et bilan à l'image de chess.com : bulle du coach, précision, coups par qualité, phases ;
+- Chess960 et positions choisies : roque, départ réel de la partie, bilan et export PGN ;
 - panneau latéral : réglages, thème, notation, raccourcis clavier ;
 - flèches de cavalier en L, comme sur chess.com.
 

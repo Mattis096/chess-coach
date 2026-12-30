@@ -2,7 +2,7 @@
 //
 // Ce module décide quoi montrer et demande ce qu'il lui manque ; il ne lit jamais la page.
 (() => {
-  const { parseFen } = globalThis.ChessCoachPosition;
+  const { parseFen, castlingOntoRook } = globalThis.ChessCoachPosition;
   const { createJournal, worst, moveNumber } = globalThis.ChessCoachJournal;
   const Games = globalThis.ChessCoachGames;
   const Texts = globalThis.ChessCoachTexts;
@@ -214,7 +214,8 @@
         const whose = move.mine ? 'Chances de gain' : 'Chances de l’ordinateur';
         aside.push({ text: `${whose} : ${Texts.chances(move.chances)}` });
       }
-      const badge = move.quality && { square: squareIndex(move.move.slice(2, 4)), quality: move.quality };
+      const landing = castlingOntoRook(board, move.move)?.king ?? squareIndex(move.move.slice(2, 4));
+      const badge = move.quality && { square: landing, quality: move.quality };
       const page = { title, board, arrows: [arrowOf(move.move, fault)], badge, quality: move.quality, aside, lines };
       if (move.class === 'theorie') lines.push({ text: 'Coup de théorie.' });
       else if (!move.class) lines.push({ minor: true, text: 'Coup non jugé.' });

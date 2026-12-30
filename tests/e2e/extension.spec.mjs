@@ -1191,3 +1191,53 @@ test('indice 4 : signale un coup de théorie', async ({ page }) => {
     expect(text).not.toContain('théorie');
   }
 });
+
+// --- Chess960 et positions choisies par le joueur ---
+
+/** Départ relevé sur chess.com, en Chess960. */
+const RANDOM_START = 'qbnnrkbr/pppppppp/8/8/8/8/PPPPPPPP/QBNNRKBR w HEhe - 0 1';
+/** Départ relevé sur chess.com, dans une position choisie. */
+const CHOSEN_START = 'rn2kbnr/pp2pppp/1q6/2p1b3/5p2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const CHOSEN_LATER = 'rn2kbnr/pp2pppp/1q6/2p5/5p2/5N2/PBPPPPPP/RN1QKB1R b KQkq - 0 2';
+
+test('Chess960 : conseil dès le départ', async ({ page }) => {
+  await open(page, { fen: RANDOM_START, start: RANDOM_START });
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await ask(page, 4);
+  await expect(hint(page)).toContainText('Coup conseillé');
+  await expect(hint(page)).toContainText('Suite prévue');
+});
+
+test('Chess960 : roque montré du roi vers sa tour', async ({ page }) => {
+  // Le roi et la tour échangent leurs cases, et c'est mat.
+  const fen = '5kr1/6p1/8/4R3/8/8/8/5KR1 w G - 0 1';
+  await open(page, { fen, start: fen });
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Coup conseillé : O-O#');
+  await expect(hint(page)).toContainText('Roque avec la tour en g1.');
+  await expect.poll(() => arrowSquares(page)).toEqual({ from: 'f1', to: 'g1' });
+  await page.screenshot({ path: path('../captures/roque-960.png') });
+});
+
+test('position choisie : coups retrouvés depuis le vrai départ, et bilan', async ({ page }) => {
+  await page.goto(COMPUTER);
+  await fake(page, 'moves', [['N', 'f3'], ['B', 'xb2'], ['B', 'xb2']].map(node).join(''));
+  await fake(page, 'set', { fen: CHOSEN_LATER, start: CHOSEN_START, playingAs: 2, flipped: true });
+  await openPanel(page);
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await reviewButton(page).click();
+  await expect(ui(page, '#page .move')).toHaveText(['Cf3', /^Fxb2/, 'Fxb2'], { timeout: 15000 });
+});
+
+test('autre départ : une autre partie, même si ses numéros de coups suivent', async ({ page }) => {
+  await open(page, { fen: SCHOLAR[0], playingAs: 2, flipped: true });
+  await playThrough(page, SCHOLAR.slice(1, 4), 2);
+  await expect(reviewButton(page)).toBeEnabled();
+  // Position choisie, au 20e coup : rien n'a encore été joué dans cette partie.
+  const start = CHOSEN_START.replace(' w ', ' b ').replace('0 1', '0 20');
+  await fake(page, 'set', { fen: start, start });
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await expect(reviewButton(page)).toBeDisabled();
+  await fake(page, 'set', { fen: 'rn2kbnr/pp2ppp1/1q5p/2p1b3/5p2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 21' });
+  await expect(reviewButton(page)).toBeEnabled();
+});

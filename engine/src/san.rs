@@ -125,7 +125,8 @@ pub fn parse_san(pos: &Position, text: &str) -> Option<Move> {
     let hint_ok = |from: Square| hint.chars().all(|c| from.to_string().contains(c));
 
     let mut matching = moves.iter().copied().filter(|m| {
-        m.to() == target
+        !m.is_castle()
+            && m.to() == target
             && m.promotion() == promotion
             && pos.piece_on(m.from()).kind() == Some(kind)
             && hint_ok(m.from())
@@ -151,6 +152,8 @@ mod tests {
         assert_eq!(san("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q"), "a8=D+");
         assert_eq!(san("6k1/5ppp/8/8/8/8/8/K2R4 w - - 0 1", "d1d8"), "Td8#");
         assert_eq!(san("r3k3/8/8/8/8/8/8/4K2R w K - 0 1", "e1g1"), "O-O");
+        // Chess960 : le roque est joué vers la tour, mais s'écrit pareil.
+        assert_eq!(san("4k3/8/8/8/8/8/8/1R3K2 w B - 0 1", "f1b1"), "O-O-O");
         // Ambiguïtés : colonne, puis rangée.
         assert_eq!(san("4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1", "a1d1"), "Td1");
         assert_eq!(san("4k3/8/8/8/8/4K3/8/R6R w - - 0 1", "a1d1"), "Tad1");
@@ -161,8 +164,12 @@ mod tests {
     #[test]
     fn aller_retour() {
         let mut seed = 77u64;
-        for _ in 0..60 {
-            let mut pos = Position::startpos();
+        for game in 0..90 {
+            let mut pos = match game % 3 {
+                0 => Position::from_fen("1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1")
+                    .unwrap(),
+                _ => Position::startpos(),
+            };
             for _ in 0..120 {
                 let moves = legal_moves(&pos);
                 if moves.is_empty() {
