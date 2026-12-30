@@ -11,10 +11,10 @@
     .open {
       position: absolute; right: 0; top: 50%; transform: translateY(-50%);
       writing-mode: vertical-rl; pointer-events: auto; cursor: pointer; padding: 14px 7px;
-      color: #1d1b19; background: ${COLOR}; border: 0; border-radius: 8px 0 0 8px;
+      color: #fff; background: #c4243d; border: 0; border-radius: 8px 0 0 8px;
       font: 600 13px/1.2 system-ui, sans-serif; box-shadow: 0 2px 12px rgb(0 0 0 / .4);
     }
-    .open:hover { background: #f3a549; }
+    .open:hover { background: #d63049; }
     .open:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
     .open[hidden] { display: none; }
   `;

@@ -117,7 +117,7 @@
   function bubble(ui, className, text, quality = null) {
     const root = ui.node('div', 'coach');
     const image = ui.node('img');
-    image.src = 'icones/48.png';
+    image.src = 'icones/logo.svg';
     image.alt = '';
     const say = ui.node('div', 'bubble');
     if (quality) say.append(qualityIcon(quality));

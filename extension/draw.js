@@ -62,9 +62,10 @@
    * Flèche entre deux points, en cases. Un saut de cavalier fait un angle : deux cases tout
    * droit, puis une sur le côté. `draft` : pointillés, le calcul continue et le coup peut encore
    * changer. `promotion` : pièce à choisir. `kind` : `alternative` pour un autre bon coup, en
-   * pointillés et plus fin ; `threat` pour une prise adverse.
+   * pointillés et plus fin ; `threat` pour une prise adverse. `outline` : liseré clair, pour rester
+   * lisible sur les cases rouges du petit échiquier.
    */
-  function arrow(from, to, color, { draft = false, promotion = null, kind = '', opacity = 0.85 } = {}) {
+  function arrow(from, to, color, { draft = false, promotion = null, kind = '', opacity = 0.85, outline = false } = {}) {
     const dashed = draft || kind === 'alternative';
     const width = kind ? 0.12 : 0.17;
     const [dx, dy] = [to.x - from.x, to.y - from.y].map((d) => Math.round(Math.abs(d)));
@@ -96,6 +97,15 @@
     });
     // L'opacité porte sur le groupe : le trait et la pointe ne se superposent pas.
     const lines = svg('g', { opacity: draft ? 0.65 : opacity });
+    if (outline) {
+      const under = [shaft, head].map((node) => node.cloneNode());
+      under[0].setAttribute('stroke', '#fff');
+      under[0].setAttribute('stroke-width', width + 0.1);
+      for (const [name, value] of Object.entries({ fill: '#fff', stroke: '#fff', 'stroke-width': 0.1, 'stroke-linejoin': 'round' })) {
+        under[1].setAttribute(name, value);
+      }
+      lines.append(...under);
+    }
     lines.append(shaft, head);
     const group = svg('g', { class: ['arrow', draft && 'draft', kind].filter(Boolean).join(' ') });
     group.append(lines);
@@ -103,8 +113,8 @@
     return group;
   }
 
-  const LIGHT = '#ebecd0';
-  const DARK = '#739552';
+  const LIGHT = '#f3e3d8';
+  const DARK = '#b5615c';
 
   /** Pastilles de qualité : couleur, et signe ou tracé dans un carré de 20 unités. */
   const ICONS = {
@@ -197,7 +207,7 @@
       }));
     }
     for (const { from, to, bad, promotion } of arrows) {
-      root.append(arrow(center(from), center(to), bad ? BAD : COLOR, { promotion }));
+      root.append(arrow(center(from), center(to), bad ? BAD : COLOR, { promotion, opacity: 1, outline: true }));
     }
     if (badge) {
       const { x, y } = center(badge.square);

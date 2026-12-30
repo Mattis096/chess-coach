@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="fond" x1=".15" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#e63a50"/><stop offset=".5" stop-color="#bf1e37"/><stop offset="1" stop-color="#780e23"/></linearGradient>
+    <radialGradient id="lueur" cx=".3" cy=".05" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ivoire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f3e4d6"/></linearGradient>
+    <linearGradient id="crin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd3cd"/><stop offset="1" stop-color="#e79a98"/></linearGradient>
+    <mask id="meches" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <path fill="#fff" d="M0 0h128v128H0z"/>
+      <path fill="none" stroke="#000" stroke-width="3.200" d="M66 40Q84 36 98 24M75 57Q92 54 106 44M79 76Q94 75 108 69"/>
+    </mask>
+  </defs>
+  <rect width="128" height="128" rx="29" fill="url(#fond)"/>
+  <rect width="128" height="128" rx="29" fill="url(#lueur)"/>
+  <path fill="url(#crin)" mask="url(#meches)" d="M60 22C90 25 107 55 102 95H84C86 64 80 42 60 22Z"/>
+  <path fill="url(#ivoire)" d="M35 95C35 77 57 71 60 55C53 61 47 62 42 65L35 73C32 76 27 75 24 71L20 65C18 62 18 58 21 55L39 32L43 14C50 17 55 20 58 25C76 42 82 64 80 95Z"/>
+  <path fill="#8d1229" d="M41 43C44 38 49 37 53 38C52 43 47 46 41 43Z"/>
+  <path fill="#c9444f" d="M25.500 61.500C26 59.500 28 58.500 30 59C30 61 28 62.500 25.500 61.500Z"/>
+  <rect x="29" y="100" width="78" height="12" rx="5" fill="url(#ivoire)"/>
+</svg>

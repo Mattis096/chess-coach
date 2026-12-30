@@ -29,7 +29,7 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
   anglaise ou figurines.
 
 Tout s'affiche dans le panneau latéral de Chrome, ouvert par l'icône de l'extension ou par l'onglet
-orange au bord de la page. Panneau fermé, rien n'est calculé. Panneau ouvert, l'indice se prépare dès
+rouge au bord de la page. Panneau fermé, rien n'est calculé. Panneau ouvert, l'indice se prépare dès
 que c'est ton tour, sans rien montrer avant que tu le demandes. Les réglages choisissent entre une
 analyse rapide, équilibrée ou profonde, ou au coup près, de 1 à 10 coups de chaque camp.
 

@@ -6,10 +6,11 @@
   --trait: #d8d2c7;
   --texte: #262421;
   --discret: #625d56;
-  --accent: #81b64c;
-  --accent-haut: #8fc65a;
-  --accent-bas: #45753c;
-  --courbe: #4f7f2a;
+  /* Rubis, plus froid que le rouge orangé des gaffes : les deux ne se confondent pas. */
+  --accent: #c4243d;
+  --accent-haut: #d63049;
+  --accent-bas: #7d1226;
+  --courbe: #b81f38;
   --bulle: #fff;
   --creux: #f1ede5;
   --eteint: #e4dfd6;
@@ -27,7 +28,7 @@
   --trait: #45413c;
   --texte: #ecebe8;
   --discret: #b9b6b1;
-  --courbe: #81b64c;
+  --courbe: #f0566b;
   --bulle: #3a3835;
   --creux: #1f1d1a;
   --eteint: #3a3733;
@@ -47,7 +48,7 @@
     --trait: #45413c;
     --texte: #ecebe8;
     --discret: #b9b6b1;
-    --courbe: #81b64c;
+    --courbe: #f0566b;
     --bulle: #3a3835;
     --creux: #1f1d1a;
     --eteint: #3a3733;
@@ -93,11 +94,11 @@ button { background: none; border: 0; border-radius: 8px; cursor: pointer; }
 button:disabled { cursor: default; }
 .primary {
   padding: 12px 14px; background: var(--accent); color: #fff; font-size: 17px; font-weight: 700;
-  text-shadow: 0 1px 2px rgb(0 0 0 / .45); box-shadow: 0 4px 0 var(--accent-bas); margin-bottom: 4px;
+  box-shadow: 0 4px 0 var(--accent-bas); margin-bottom: 4px;
 }
 .primary:active:not(:disabled) { translate: 0 2px; box-shadow: 0 2px 0 var(--accent-bas); }
 .primary:hover:not(:disabled) { background: var(--accent-haut); }
-.primary:disabled { background: var(--eteint); color: var(--eteint-texte); box-shadow: none; text-shadow: none; }
+.primary:disabled { background: var(--eteint); color: var(--eteint-texte); box-shadow: none; }
 .secondary { padding: 9px 12px; background: var(--fond-haut); font-weight: 600; box-shadow: 0 2px 0 var(--trait); }
 .secondary:hover:not(:disabled) { background: var(--eteint); }
 .secondary:disabled { color: var(--eteint-texte); }
@@ -228,7 +229,7 @@ select { padding: 4px 6px; background: var(--fond); border: 1px solid var(--trai
 .choice input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .choice span { padding: 6px 4px; border: 1px solid var(--trait); border-radius: 6px; text-align: center; }
 .choice input:hover + span { background: var(--fond); }
-.choice input:checked + span { background: var(--accent); border-color: var(--accent); color: #1d1b19; font-weight: 700; }
+.choice input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .choice input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 #settings summary { cursor: pointer; }
 #shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding-top: 8px; font-size: 13px; }
@@ -301,7 +302,7 @@ select { padding: 4px 6px; background: var(--fond); border: 1px solid var(--trai
 .chart .area ~ .line, .chart:has(.area) .line { stroke: #b9b6b1; }
 .reference { position: absolute; inset-inline: 0; border-top: 1.5px dashed #8b8987; opacity: 0.8; }
 .reference span { position: absolute; right: 0; bottom: 1px; font-size: 11px; line-height: 1.2; color: #8b8987; }
-.cursor, .hair { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.cursor, .hair { position: absolute; top: 0; bottom: 0; width: 2px; background: #f0566b; pointer-events: none; }
 .hair { background: var(--discret); }
 .dot {
   position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%;

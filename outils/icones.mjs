@@ -1,19 +1,15 @@
-// Dessine les icônes de l'extension : le cavalier du bilan, sur fond orange.
+// Tire les PNG demandés par Chrome des logos SVG de l'extension.
 // Usage : node outils/icones.mjs
 import { chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-const draw = readFileSync(new URL('../extension/draw.js', import.meta.url), 'utf8');
-const base = /const BASE = '([^']+)'/.exec(draw)[1];
-const knight = /\bn: `([^`]+)`/.exec(draw)[1].replace('${BASE}', base);
+const icon = (name) => new URL(`../extension/icones/${name}`, import.meta.url);
+/** Sous 48 pixels, la crinière et l'œil se brouillent : le petit logo n'a que la silhouette. */
+const source = (size) => readFileSync(icon(size < 48 ? 'logo-petit.svg' : 'logo.svg'), 'utf8');
 const browser = await chromium.launch();
 for (const size of [16, 32, 48, 128]) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
-  await page.setContent(`<style>body{margin:0}svg{display:block}</style>
-    <svg width="${size}" height="${size}" viewBox="0 0 40 40"><rect width="40" height="40" rx="8"
-    fill="#e8912d"/><path transform="translate(-4 -5) scale(1.2)" d="${knight}" fill="#1d1b19"/></svg>`);
-  await page.screenshot({
-    path: new URL(`../extension/icones/${size}.png`, import.meta.url).pathname, omitBackground: true,
-  });
+  await page.setContent(`<style>body{margin:0}svg{display:block;width:100vw;height:100vh}</style>${source(size)}`);
+  await page.screenshot({ path: icon(`${size}.png`).pathname, omitBackground: true });
 }
 await browser.close();
