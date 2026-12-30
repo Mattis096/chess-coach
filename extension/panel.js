@@ -91,6 +91,7 @@
       setReviewButton: (text, enabled) => change('reviewButton', { text, enabled }),
       setPage: (page) => change('page', page),
       draw: overlay.draw,
+      frame: overlay.frame,
       moveBoard: overlay.moveBoard,
       clearDrawing: overlay.clearDrawing,
       remove() {

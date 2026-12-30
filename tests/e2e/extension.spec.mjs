@@ -278,18 +278,28 @@ test('coup joué pendant le calcul : la flèche d’avant disparaît aussitôt',
   await page.evaluate(() => clearInterval(window.agitation));
 });
 
+/** La pièce `selector` de la page est encadrée, et la flèche a disparu. */
+async function expectFramed(page, selector) {
+  const choice = page.locator('#chess-coach .choice');
+  await expect(choice).toBeVisible();
+  await expect(page.locator('#chess-coach .arrow')).toHaveCount(0);
+  const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
+  const [a, b] = [middle(await choice.boundingBox()), middle(await page.locator(selector).boundingBox())];
+  expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(3);
+}
+
 test('promotion : la pièce à choisir est dite, et reste affichée pendant le choix', async ({ page }) => {
   await open(page, { fen: '8/2P5/8/8/6k1/8/8/K7 w - - 0 1' });
   await ask(page, 3);
   await expect(hint(page)).toContainText('Promotion : choisis la dame.');
-  await expect(page.locator('#chess-coach .promotion')).toBeVisible();
   await expect.poll(() => arrowSquares(page)).toEqual({ from: 'c7', to: 'c8' });
-  await page.screenshot({ path: path('../captures/promotion.png') });
+  await expect(page.locator('#chess-coach .promotion')).toHaveCount(0);
   // Menu ouvert : le pion est déjà en c8 à l'écran, mais la partie n'a pas changé.
-  await fake(page, 'desync', '37', '38');
+  await fake(page, 'promote', '37', '38', 'w');
   await page.waitForTimeout(900);
   await expect(hint(page)).toContainText('Promotion : choisis la dame.');
-  await expect(page.locator('#chess-coach .promotion')).toBeVisible();
+  await expectFramed(page, '.promotion-piece.wq');
+  await page.screenshot({ path: path('../captures/promotion.png') });
   // Pièce choisie : le conseil est passé.
   await fake(page, 'set', { fen: '2Q5/8/8/8/6k1/8/8/K7 b - - 0 1' });
   await expect(hint(page)).toBeEmpty();
@@ -303,7 +313,31 @@ test('sous-promotion : la pièce indiquée n’est pas toujours la dame', async 
   await expect(hint(page)).toContainText('Coup conseillé : g8=C+');
   await expect(hint(page)).toContainText('Promotion : choisis le cavalier.');
   await expect(hint(page)).toContainText('Promeut le pion en cavalier plutôt qu\'en dame.');
+  await fake(page, 'promote', '77', '78', 'w');
+  await expectFramed(page, '.promotion-piece.wn');
   await page.screenshot({ path: path('../captures/sous-promotion.png') });
+});
+
+for (const flipped of [false, true]) {
+  test(`promotion des noirs, échiquier ${flipped ? 'retourné' : 'normal'}, menu sans classes connues`, async ({ page }) => {
+    await open(page, { fen: '8/8/8/8/8/7K/5kp1/8 b - - 0 1', playingAs: 2, flipped });
+    await ask(page, 3);
+    await expect(hint(page)).toContainText('Promotion : choisis la dame.');
+    await fake(page, 'promote', '72', '71', 'b', false);
+    await expectFramed(page, '[data-piece=q]');
+  });
+}
+
+test('promotion : menu ouvert sur une autre case, rien n’y est encadré', async ({ page }) => {
+  // c8=D est conseillé, ou cxb8=D : le menu est ouvert sur l'autre case.
+  await open(page, { fen: '1n6/2P5/8/8/6k1/8/8/K7 w - - 0 1' });
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Promotion : choisis la dame.');
+  const { to } = await arrowSquares(page);
+  await fake(page, 'promote', '37', to === 'c8' ? '28' : '38', 'w');
+  await page.waitForTimeout(900);
+  await expect(page.locator('#chess-coach .choice')).toHaveCount(0);
+  await expect(page.locator('#chess-coach .arrow')).toBeVisible();
 });
 
 test('position changée pendant le calcul : réponse périmée ignorée', async ({ page }) => {

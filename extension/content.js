@@ -941,14 +941,40 @@
     }
     const draft = Boolean(result.partial);
     const move = level >= MOVE ? result.move : result.move.slice(0, 2);
-    const shape = `${move}${draft ? ' provisoire' : ''}`;
+    const choice = level >= MOVE ? promotionChoice(move, current, side) : null;
+    const shape = choice ? `choix ${choice.x} ${choice.y}` : `${move}${draft ? ' provisoire' : ''}`;
     if (drawn?.shape === shape && drawn.side === side) return;
     const center = (name) => Position.squareCenter(squareIndex(name), 1, side);
-    const piece = move[4] && (current.side === 1 ? move[4].toUpperCase() : move[4]);
-    panel.draw(center(move.slice(0, 2)), move.length > 2 ? center(move.slice(2, 4)) : null, {
-      draft, promotion: piece,
-    });
+    if (choice) panel.frame(choice);
+    else panel.draw(center(move.slice(0, 2)), move.length > 2 ? center(move.slice(2, 4)) : null, { draft });
     session.drawn = { shape, side, rect: null };
+  }
+
+  /**
+   * Menu de promotion ouvert sur le coup conseillé : centre, en cases, de la pièce à y prendre.
+   * `null` si le menu n'est pas ouvert, ou s'il l'est pour un autre coup.
+   */
+  function promotionChoice(move, { board, side }, turned) {
+    if (!move[4]) return null;
+    const pieces = readPieces(session.board);
+    if (!Position.isPromoting(board, pieces, side)) return null;
+    const [from, to] = [squareIndex(move.slice(0, 2)), squareIndex(move.slice(2, 4))];
+    const pawn = side === 1 ? 'P' : 'p';
+    const elsewhere = ({ piece, square }) => piece === pawn
+      && (square === from || (square !== to && Math.floor(square / 8) === Math.floor(to / 8)));
+    if (pieces.some(elsewhere)) return null;
+    const target = Position.squareCenter(to, 1, turned);
+    const item = session.board.querySelector(`.promotion-piece.${side === 1 ? 'w' : 'b'}${move[4]}`);
+    const rect = item?.getBoundingClientRect();
+    if (rect?.width > 0) {
+      const frame = session.board.getBoundingClientRect();
+      const cell = (offset, size) => Math.floor((offset / size) * 8) + 0.5;
+      const x = cell(rect.left + rect.width / 2 - frame.left, frame.width);
+      const y = cell(rect.top + rect.height / 2 - frame.top, frame.height);
+      return x === target.x ? { x, y } : null;
+    }
+    // Pièce introuvable dans la page : ordre relevé sur chess.com, depuis la case d'arrivée.
+    return { x: target.x, y: target.y + 'qnrb'.indexOf(move[4]) * (target.y < 4 ? 1 : -1) };
   }
 
   /** Cale le dessin sur l'échiquier. Renvoie `true` s'il a bougé. */

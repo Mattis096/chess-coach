@@ -48,6 +48,14 @@
         });
         board.replaceChildren(to ? arrow(from, to, COLOR, options) : ring());
       },
+      /** Encadre la case centrée sur `at`, en cases : la pièce à prendre dans le menu de promotion. */
+      frame(at) {
+        board.setAttribute('viewBox', '0 0 8 8');
+        board.replaceChildren(svg('rect', {
+          class: 'choice', x: at.x - 0.45, y: at.y - 0.45, width: 0.9, height: 0.9, rx: 0.08,
+          fill: 'none', stroke: COLOR, 'stroke-width': 0.09,
+        }));
+      },
       /** Cale le SVG sur l'échiquier. `rect` nul : masque le dessin. */
       moveBoard(rect) {
         board.style.display = rect ? 'block' : 'none';

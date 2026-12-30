@@ -5,7 +5,7 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
 
 - **Indices** : l'idée (« il y a une tactique à trouver »), puis la pièce, le coup, et la raison.
   Une flèche en pointillés est provisoire : le calcul continue et le coup peut encore changer. Pour une
-  promotion, la pièce à choisir est dessinée à côté de la case d'arrivée.
+  promotion, la pièce à choisir est encadrée dans le menu de chess.com.
 - **Alerte gaffe** : après ton coup, s'il coûte cher, avec la réponse à craindre. Elle ne donne pas le
   bon coup.
 - **Ouvertures** : nom, idée des deux camps et coups de théorie, dans une section fermée par défaut.
