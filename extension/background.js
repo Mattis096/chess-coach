@@ -3,7 +3,8 @@ import './whitelist.js';
 
 const { isAllowed } = globalThis.ChessCoachWhitelist;
 const OFFSCREEN = 'offscreen.html';
-const TYPES = new Set(['analyse', 'explain', 'judge', 'opening', 'replay', 'legal', 'others', 'threats']);
+const TYPES = new Set(['analyse', 'explain', 'judge', 'opening', 'replay', 'legal', 'others', 'threats',
+  'step', 'lines', 'pawns']);
 /** Sans réponse, et toujours acceptés : arrêter un calcul est sans risque, même hors liste blanche. */
 const HALTS = new Set(['cancel', 'stop']);
 

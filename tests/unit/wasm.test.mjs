@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Engine, initSync, legal, opening, replay as replayFrom, setHooks, signature, threats } from '../../extension/moteur/moteur.js';
-for (const name of ['position', 'notation', 'journal', 'games', 'texts', 'store', 'review']) {
+for (const name of [
+  'position', 'notation', 'journal', 'revision', 'games', 'texts', 'store', 'backup', 'pgn', 'endgames', 'trainer', 'review',
+]) {
   await import(`../../extension/${name}.js`);
 }
 

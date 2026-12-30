@@ -742,11 +742,11 @@ test('export PGN', async ({ page }) => {
 // --- Exercices et historique ---
 
 /** Joue un coup sur l'échiquier du panneau, par deux clics. Joueur noir : échiquier retourné. */
-async function playOnPanel(page, from, to) {
+async function playOnPanel(page, from, to, flipped = true) {
   const box = await ui(page, '.play').boundingBox();
   for (const square of [from, to]) {
-    const col = 7 - (square.charCodeAt(0) - 97);
-    const row = Number(square[1]) - 1;
+    const [file, rank] = [square.charCodeAt(0) - 97, Number(square[1]) - 1];
+    const [col, row] = flipped ? [7 - file, rank] : [file, 7 - rank];
     await page.panel.mouse.click(box.x + ((col + 0.5) / 8) * box.width, box.y + ((row + 0.5) / 8) * box.height);
   }
 }
@@ -800,6 +800,150 @@ test('historique : partie gardée, revue, rejouée, puis effacée', async ({ pag
   const [worker] = page.context().serviceWorkers();
   const left = await worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)));
   expect(left.filter((key) => key.startsWith('partie'))).toEqual([]);
+});
+
+test('entraînement : ouvertures et finales', async ({ page }) => {
+  await open(page);
+  await ui(page, '#open-training').click();
+  await expect(review(page)).toContainText('Rien à revoir');
+  await expect(page.panel.getByRole('button', { name: /Revoir mes erreurs/ })).toBeDisabled();
+  await page.panel.screenshot({ path: path('../captures/entrainement.png') });
+
+  // Une ouverture, cherchée sans accent, jouée avec les noirs.
+  await page.panel.getByRole('button', { name: /^Ouvertures/ }).click();
+  await page.panel.getByRole('button', { name: 'Avec les noirs' }).click();
+  await expect(page.panel.getByRole('button', { name: 'Avec les noirs' })).toHaveAttribute('aria-pressed', 'true');
+  await page.panel.getByRole('searchbox').fill('debut du fou');
+  await expect(ui(page, '.game:visible')).toHaveCount(1);
+  await page.panel.screenshot({ path: path('../captures/ouvertures.png') });
+  await ui(page, '.game:visible').click();
+  await expect(review(page)).toContainText('Ligne 1 sur 2, avec les noirs');
+  await playOnPanel(page, 'a7', 'a5');
+  await expect(review(page)).toContainText('Ce n’est pas le coup du livre. Réessaie.');
+  await playOnPanel(page, 'e7', 'e5');
+  await expect(review(page)).toContainText('1. e4 e5 2. Fc4');
+  await page.panel.getByRole('button', { name: 'Voir le coup' }).click();
+  await page.panel.screenshot({ path: path('../captures/ouverture-lecon.png') });
+  // Échap remonte page par page.
+  await page.panel.keyboard.press('Escape');
+  await expect(page.panel.getByRole('searchbox')).toHaveValue('debut du fou');
+  await page.panel.getByRole('button', { name: 'Retour à l’entraînement' }).click();
+
+  // Une finale : le moteur répond, et le coup se reprend.
+  await page.panel.getByRole('button', { name: /^Finales/ }).click();
+  await expect(ui(page, '.game')).toHaveCount(12);
+  await page.panel.screenshot({ path: path('../captures/finales.png') });
+  await page.panel.getByRole('button', { name: /règle du carré/ }).click();
+  await playOnPanel(page, 'b5', 'b6', false);
+  await expect(review(page)).toContainText('b6, et le moteur répond R', { timeout: 10000 });
+  await page.panel.screenshot({ path: path('../captures/finale.png') });
+  await page.panel.getByRole('button', { name: 'Reprendre le coup' }).click();
+  await expect(review(page)).not.toContainText('le moteur répond');
+  // Un temps perdu : le roi noir entre dans le carré.
+  await playOnPanel(page, 'a1', 'a2', false);
+  await expect(review(page)).toContainText('Le gain t’échappe : c’est certain.', { timeout: 10000 });
+  await page.panel.getByRole('button', { name: 'Reprendre le coup' }).click();
+  await page.panel.getByRole('button', { name: 'Voir un coup' }).click();
+  await expect(review(page)).toContainText('Un bon coup : b6.', { timeout: 10000 });
+  await page.panel.getByRole('button', { name: 'Retour aux finales' }).click();
+  // Dame donnée : il ne reste que les rois, et l'exercice est manqué.
+  await page.panel.getByRole('button', { name: /Mat avec la dame/ }).click();
+  await playOnPanel(page, 'd1', 'd4', false);
+  await expect(review(page)).toContainText('Il fallait gagner.', { timeout: 10000 });
+  await expect(review(page)).toContainText('Pas encore acquis');
+  await page.panel.getByRole('button', { name: 'Retour aux finales' }).click();
+  await expect(page.panel.getByRole('button', { name: /Mat avec la dame/ })).toContainText('à revoir');
+});
+
+test('entraînement : points faibles et import', async ({ page }) => {
+  await open(page);
+  await page.panel.keyboard.press('t');
+  await page.panel.getByRole('button', { name: /^Mes points faibles/ }).click();
+  await expect(review(page)).toContainText('Pas encore assez de fautes');
+  await page.panel.getByRole('button', { name: 'Retour à l’entraînement' }).click();
+
+  // Un texte refusé reste dans le champ.
+  await page.panel.getByRole('button', { name: /^Importer une partie/ }).click();
+  const field = page.panel.getByRole('textbox', { name: 'Partie au format PGN' });
+  await field.fill('1. e4 e5 *');
+  await page.panel.getByRole('radio', { name: 'Les noirs' }).check();
+  await page.panel.getByRole('button', { name: 'Faire le bilan' }).click();
+  await expect(review(page)).toContainText('Cette partie n’est pas terminée.');
+  await expect(field).toHaveValue('1. e4 e5 *');
+  await page.panel.screenshot({ path: path('../captures/import.png') });
+  await field.fill('[White "Anna"]\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0');
+  await page.panel.getByRole('button', { name: 'Faire le bilan' }).click();
+  await expect(review(page)).toContainText('1 gaffe', { timeout: 15000 });
+  await expect(review(page)).toContainText('Anna');
+});
+
+test('fin de partie : chess.com change d’adresse, le panneau et le bilan restent', async ({ page }) => {
+  await page.goto(BOT);
+  await fake(page, 'moves', SCHOLAR_LIST);
+  await fake(page, 'set', { fen: SCHOLAR[5], playingAs: 2, flipped: true });
+  await openPanel(page);
+  await expect(status(page)).toHaveText('Au tour de l’ordinateur.');
+  await fake(page, 'set', { fen: SCHOLAR[6] });
+  await fake(page, 'go', '/game/computer/3461760900');
+  await expect(status(page)).toHaveText('Partie terminée.');
+  // Le temps de plusieurs contrôles de l'adresse.
+  await page.waitForTimeout(1500);
+  await expect(waiting(page)).toBeHidden();
+  await reviewButton(page).click();
+  await expect(review(page)).toContainText('1 gaffe', { timeout: 15000 });
+  await expect(review(page)).toContainText('Wendy-BOT');
+
+  // Rechargée à cette adresse, la même partie est reprise, sans doublon.
+  await page.reload();
+  await fake(page, 'set', { fen: SCHOLAR[6], playingAs: 2, flipped: true });
+  await expect(reviewButton(page)).toBeEnabled();
+  await page.waitForTimeout(800);
+  const [worker] = page.context().serviceWorkers();
+  const games = await worker.evaluate(async () => (await chrome.storage.local.get('parties')).parties);
+  expect(games.map((g) => g.bot)).toEqual(['Wendy-BOT']);
+});
+
+test('et si ? : essayer un autre coup depuis le bilan', async ({ page }) => {
+  await openLostGame(page);
+  await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
+  await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
+  await page.panel.screenshot({ path: path('../captures/bilan-coup.png') });
+  await page.panel.getByRole('button', { name: 'Et si ?' }).click();
+  await playOnPanel(page, 'g7', 'g6');
+  await expect(review(page)).toContainText('g6, et le moteur répond', { timeout: 10000 });
+  await page.panel.screenshot({ path: path('../captures/et-si.png') });
+  await page.panel.getByRole('button', { name: 'Reprendre le coup' }).click();
+  await playOnPanel(page, 'a7', 'a6');
+  await expect(review(page)).toContainText('Fin : mat.', { timeout: 10000 });
+  await page.panel.getByRole('button', { name: 'Retour au bilan' }).click();
+  await expect(review(page)).toContainText('Cf6 : gaffe');
+});
+
+test('sauvegarde : fichier téléchargé, historique effacé, puis restauré', async ({ page }) => {
+  await openLostGame(page);
+  await ui(page, '#open-history').click();
+  const downloaded = page.panel.waitForEvent('download');
+  await page.panel.getByRole('button', { name: 'Sauvegarder' }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toMatch(/^chess-coach-\d{4}-\d{2}-\d{2}\.json$/);
+  const file = await download.path();
+  await page.panel.getByRole('button', { name: 'Effacer tout l’historique' }).click();
+  await page.panel.getByRole('button', { name: 'Cliquer encore pour tout effacer' }).click();
+  await expect(review(page)).toContainText('Aucune partie enregistrée');
+
+  const restore = async (content) => {
+    const chooser = page.panel.waitForEvent('filechooser');
+    await page.panel.getByRole('button', { name: 'Restaurer' }).click();
+    await (await chooser).setFiles({ name: 'x.json', mimeType: 'application/json', buffer: content });
+  };
+  await restore(Buffer.from('{"a":1}'));
+  await expect(review(page)).toContainText('pas une sauvegarde de chess-coach');
+  await restore(readFileSync(file));
+  await expect(review(page)).toContainText('Sauvegarde relue : 1 partie ajoutée.');
+  await expect(ui(page, '.game')).toContainText('Wendy-BOT : perdue');
+  await page.panel.screenshot({ path: path('../captures/sauvegarde.png') });
+  await ui(page, '.game').click();
+  await expect(review(page)).toContainText('3 coups (dont 1 de théorie) : 1 gaffe');
 });
 
 test('page rechargée : même partie, sans nouveau jugement ni doublon', async ({ page }) => {

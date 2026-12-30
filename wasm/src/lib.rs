@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use engine::explain::explain;
 use engine::judge::{judge, path, win_chance};
-use engine::openings::{Theory, book};
+use engine::openings::{Theory, book, lines as book_lines};
 use engine::san::{Language, line_to_san, parse_san, to_san};
 use engine::search::{Line, mate_in};
 use engine::see::see;
@@ -292,6 +292,52 @@ pub fn legal(fen: &str) -> String {
     format!("{{\"ok\":true,\"moves\":{}}}", list(&moves))
 }
 
+/// Joue `uci` et décrit la position obtenue : coups légaux et fin éventuelle, `"nulle"` comprise.
+/// `uci` vide : décrit la position telle quelle.
+#[wasm_bindgen]
+pub fn step(fen: &str, uci: &str) -> String {
+    let pos = match Position::from_fen(fen) {
+        Ok(p) => p,
+        Err(e) => return error(&format!("position refusée : {e}")),
+    };
+    let (next, san) = if uci.is_empty() {
+        (pos, "null".into())
+    } else {
+        match legal_moves(&pos).iter().find(|m| m.to_string() == uci) {
+            Some(&mv) => (pos.make(mv), quote(&to_san(&pos, mv, Language::French))),
+            None => return error("coup illégal"),
+        }
+    };
+    let moves: Vec<String> = legal_moves(&next).iter().map(|m| m.to_string()).collect();
+    let end = match fin(&next) {
+        none if none == "null" && (next.insufficient_material() || next.halfmove() >= 100) => {
+            quote("nulle")
+        }
+        end => end,
+    };
+    let fen = quote(&next.to_fen());
+    format!("{{\"ok\":true,\"fen\":{fen},\"san\":{san},\"moves\":{},\"fin\":{end}}}", list(&moves))
+}
+
+/// Lignes du livre d'ouvertures à apprendre, avec leurs coups en UCI.
+#[wasm_bindgen]
+pub fn lines() -> String {
+    let items: Vec<String> = book_lines()
+        .iter()
+        .map(|l| {
+            let moves: Vec<String> = l.moves.iter().map(|m| m.to_string()).collect();
+            format!(
+                "{{\"code\":{},\"name\":{},\"idea\":{},\"moves\":{}}}",
+                quote(&l.code),
+                quote(&l.name),
+                quote(&l.idea),
+                list(&moves)
+            )
+        })
+        .collect();
+    format!("{{\"ok\":true,\"lines\":[{}]}}", items.join(","))
+}
+
 /// Prises et mats en un coup que l'adversaire de `victim` (1 : blancs, 2 : noirs) menace.
 #[wasm_bindgen]
 pub fn threats(fen: &str, victim: u8) -> String {
@@ -471,6 +517,16 @@ mod tests {
         assert!(engine.judge(start, start, "", 50.0).contains("aucun coup"));
         assert!(engine.judge("x", start, "", 50.0).contains("refusée"));
         assert!(engine.judge(start, "x", "", 50.0).contains("refusée"));
+    }
+
+    #[test]
+    fn coup_joue_et_fin_de_partie() {
+        let after = step(engine::START_FEN, "g1f3");
+        assert!(after.contains("\"san\":\"Cf3\"") && after.contains("\"fin\":null"), "{after}");
+        assert!(step(engine::START_FEN, "g1g3").contains("illégal"));
+        assert!(step(engine::START_FEN, "").contains("\"san\":null"));
+        assert!(step("7k/5Q2/8/6K1/8/8/8/8 w - - 0 1", "g5g6").contains("\"fin\":\"pat\""));
+        assert!(step("7k/8/8/8/8/8/6q1/7K w - - 0 1", "h1g2").contains("\"fin\":\"nulle\""));
     }
 
     #[test]

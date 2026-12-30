@@ -72,6 +72,42 @@ pub fn book() -> &'static Book {
     BOOK.get_or_init(|| Book::parse(SOURCE).expect("livre d'ouvertures valide"))
 }
 
+/// Une ligne à apprendre : les coups jusqu'au nom, puis une des suites.
+pub struct Line {
+    pub code: String,
+    pub name: String,
+    pub idea: String,
+    pub moves: Vec<Move>,
+}
+
+/// Toutes les lignes saines du livre, dans son ordre. Une ouverture en a une par suite.
+pub fn lines() -> Vec<Line> {
+    let rows = SOURCE.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
+    let mut found = Vec::new();
+    for (row, opening) in rows.zip(book().openings()) {
+        if opening.doubtful {
+            continue;
+        }
+        let moves = row.split('|').nth(2).unwrap_or("");
+        let (trunk, more) = moves.split_once('/').unwrap_or((moves, ""));
+        for branch in more.split(';') {
+            let mut pos = Position::startpos();
+            let moves = format!("{trunk} {branch}")
+                .split_whitespace()
+                .map_while(|san| {
+                    let mv = parse_san(&pos, san)?;
+                    pos = pos.make(mv);
+                    Some(mv)
+                })
+                .collect();
+            let Opening { code, name, idea, .. } = opening;
+            let (code, name, idea) = (code.clone(), name.clone(), idea.clone());
+            found.push(Line { code, name, idea, moves });
+        }
+    }
+    found
+}
+
 /// Joue des coups en notation anglaise. Renvoie toutes les positions, départ exclu.
 fn play(from: Position, moves: &str) -> Result<Vec<Position>, String> {
     let mut pos = from;

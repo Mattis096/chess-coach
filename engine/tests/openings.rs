@@ -163,3 +163,19 @@ fn livre_sain_selon_le_moteur() {
     println!("{count} coups relus, perte maximale {worst:.2}");
     assert!(worst < 0.25, "un coup du livre est une gaffe");
 }
+
+/// Chaque ligne à apprendre reste dans le livre du premier au dernier coup.
+#[test]
+fn lignes_a_apprendre() {
+    let lines = engine::openings::lines();
+    let healthy = book().openings().iter().filter(|o| !o.doubtful).count();
+    assert!(lines.len() >= healthy, "{} lignes pour {healthy} ouvertures", lines.len());
+    for line in &lines {
+        let mut pos = Position::startpos();
+        assert!(!line.moves.is_empty() && !line.idea.is_empty(), "{}", line.name);
+        for &mv in &line.moves {
+            assert!(book().is_theory(&pos, mv), "{mv} dans {}", line.name);
+            pos = pos.make(mv);
+        }
+    }
+}

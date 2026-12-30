@@ -2,7 +2,8 @@
 //
 // Annuler, c'est lever un drapeau en mémoire partagée : le moteur s'arrête en une milliseconde
 // environ et garde sa table. Sans mémoire partagée, il faut tuer le Worker et tout recharger.
-import init, { legal, opening, replay, threats } from './moteur/moteur.js';
+import init, { legal, lines, opening, replay, step, threats } from './moteur/moteur.js';
+import './pawns.js';
 
 const IDLE_MS = 5 * 60 * 1000;
 const shared = globalThis.crossOriginIsolated ? new SharedArrayBuffer(4) : null;
@@ -13,6 +14,10 @@ const INSTANT = {
   opening: ({ fens }) => opening(fens.join('\n')),
   replay: ({ moves, start }) => replay(moves, start ?? ''),
   legal: ({ fen }) => legal(fen),
+  step: ({ fen, move }) => step(fen, move ?? ''),
+  lines: () => lines(),
+  // Calculée ici, et non dans la page de chess.com, qui se figerait un instant.
+  pawns: ({ fen }) => JSON.stringify({ ok: true, wins: globalThis.ChessCoachPawns.pawnWins(fen) }),
   threats: ({ fen, victim }) => threats(fen, victim),
 };
 let instantReady = null;

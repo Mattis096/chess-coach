@@ -20,8 +20,15 @@ local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly
   secrète, les deux nombres diffèrent. Puis la courbe de tes chances de gain, tous les coups avec leur qualité, et pour chaque faute
   sa cause, le meilleur coup et pourquoi. Si la suite de la partie contredit un jugement, le coup est
   rejugé. Export au format PGN.
-- **Exercices** : tes erreurs à rejouer sur le petit échiquier, avant de voir la réponse.
-- **Historique** : tes parties, tes fautes les plus fréquentes et ta progression.
+- **Et si ?** : depuis un coup du bilan, essaie autre chose sur le petit échiquier ; le moteur répond.
+- **Exercices** : tes erreurs à rejouer, avant de voir la réponse. Chacune revient après 1, 3, 7, 16 puis
+  35 jours ; ratée ou trouvée avec un indice, elle repart du début.
+- **Entraînement** : les 304 lignes du livre d'ouvertures, avec les blancs ou les noirs ; 12 finales de base
+  contre le moteur ; tes points faibles, avec les exercices qui vont avec ; et l'import d'une partie
+  **terminée** au format PGN, pour en faire le bilan.
+- **Historique** : tes parties, tes fautes les plus fréquentes et ta progression. « Sauvegarder » écrit
+  parties et révisions dans un fichier, « Restaurer » les relit sans toucher à ce qui est déjà là. À faire
+  avant de retirer l'extension : Chrome efface alors tout son stockage.
 - **Chess960 et positions choisies**, contre un bot : mêmes aides. En Chess960, la flèche d'un roque va
   du roi vers sa tour. Le réseau n'a appris que sur des parties classiques : il peut être un peu moins
   précis ailleurs. Une position impossible dans une vraie partie (9 dames et 8 pions) reste refusée.
@@ -36,7 +43,7 @@ analyse rapide, équilibrée ou profonde, ou au coup près, de 1 à 10 coups de 
 | Touche | Dans le panneau |
 |---|---|
 | `I`, `S` | indice suivant, arrêter le calcul |
-| `B`, `H`, `R` | bilan, historique, réglages |
+| `B`, `T`, `H`, `R` | bilan, entraînement, historique, réglages |
 | `←` `→`, `F` | dans le bilan : coup voisin, faute suivante |
 | `Échap` | retour |
 
@@ -47,7 +54,7 @@ Les parties sont gardées dans le stockage local de l'extension, sur cet ordinat
 dernières, à partir de l'ouverture du panneau. L'historique permet d'en effacer une, ou toutes.
 
 Elle ne s'active que sur `https://www.chess.com/play/computer` et la page d'un bot
-(`/play/computer/<bot>`). Ailleurs, elle compare l'URL et ne
+(`/play/computer/<bot>`), puis sur la même partie une fois finie (`/game/computer/<numéro>`). Ailleurs, elle compare l'URL et ne
 fait rien d'autre. Elle ne joue jamais de coup et n'envoie aucune requête réseau.
 
 ## Commandes
@@ -106,8 +113,10 @@ l'interrompre, `offscreen.js` lève un drapeau en mémoire partagée, que le mot
 |---|---|
 | `content.js`, `journal.js`, `position.js` | Partie en cours, calculs à lancer, lecture de l'échiquier. |
 | `review.js`, `games.js`, `store.js` | Bilan, exercices, statistiques, PGN, stockage local. |
+| `trainer.js`, `revision.js`, `endgames.js`, `pawns.js` | Entraînement, dates de révision, finales et leur arbitre exact. |
+| `backup.js`, `pgn.js` | Fichier de sauvegarde vérifié champ par champ, lecture d'un PGN. |
 | `panel.js`, `overlay.js`, `draw.js` | État envoyé au panneau, flèche sur l'échiquier, petit échiquier. |
-| `sidepanel.*`, `pages.js`, `charts.js` | Le panneau : jeu et réglages, pages, courbes. |
+| `sidepanel.*`, `pages.js`, `lessons.js`, `charts.js` | Le panneau : jeu et réglages, pages, courbes. |
 | `texts.js`, `notation.js` | Phrases et notation des coups. |
 
 ## Comment un coup est jugé

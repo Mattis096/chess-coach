@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import '../../extension/position.js';
 import '../../extension/journal.js';
 import '../../extension/notation.js';
+import '../../extension/revision.js';
 import '../../extension/texts.js';
 import '../../extension/games.js';
 
@@ -100,7 +101,7 @@ test('résumé et statistiques', () => {
   const one = Games.summarize(GAME);
   assert.equal(one.moves, 3);
   assert.ok(Math.abs(one.loss - 0.19) < 1e-9);
-  assert.deepEqual(one.faults, [{ ply: 7, class: 'gaffe', theme: 'mat-permis', solved: false }]);
+  assert.deepEqual(one.faults, [{ ply: 7, class: 'gaffe', theme: 'mat-permis', solved: false, phase: 'ouverture', card: null }]);
   assert.deepEqual(Object.keys(one.phases), ['ouverture']);
   assert.equal(Games.summarize({ ...GAME, solved: { 7: 'trouve' } }).faults[0].solved, true);
   // Trouvé avec de l'aide : à revoir.

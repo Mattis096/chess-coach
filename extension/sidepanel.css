@@ -327,6 +327,31 @@ select { padding: 4px 6px; background: var(--fond); border: 1px solid var(--trai
 .remove { min-width: 32px; min-height: 32px; color: var(--discret); }
 .remove:hover { background: var(--alerte); color: var(--texte); }
 
+/* --- Entraînement --- */
+.game:disabled { color: var(--eteint-texte); background: none; }
+.aside { color: var(--discret); font-size: 13px; }
+.pill {
+  align-self: center; min-width: 24px; padding: 1px 7px; border-radius: 12px; background: var(--accent); color: #fff;
+  font-size: 12px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.row-even { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.row-even .primary { margin-bottom: 0; padding: 9px 12px; font-size: 14px; }
+.choice.two { grid-template-columns: 1fr 1fr; }
+.option { padding: 6px 4px; border: 1px solid var(--trait); border-radius: 6px; }
+.option:hover { background: var(--fond-haut); }
+.option[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.search, textarea {
+  width: 100%; padding: 7px 10px; font: inherit; color: inherit; background: var(--creux);
+  border: 1px solid var(--trait); border-radius: 6px;
+}
+textarea { resize: vertical; font-size: 13px; }
+.import { display: flex; flex: 1; flex-direction: column; gap: 12px; }
+.import .foot { width: 100%; }
+.error { color: var(--avertit); }
+.notice { padding: 8px 12px; background: var(--fond-haut); border-radius: 8px; }
+.habit { display: grid; gap: 6px; padding: 12px 14px; background: var(--creux); border-radius: 8px; }
+.habit button { justify-self: start; }
+
 /* --- Transitions légères, coupées si le système le demande --- */
 @media (prefers-reduced-motion: no-preference) {
   button, .move, .choice span { transition: background-color 120ms, border-color 120ms, color 120ms; }

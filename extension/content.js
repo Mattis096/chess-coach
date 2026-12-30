@@ -850,7 +850,8 @@
   /** Page rechargée en pleine partie : reprend celle qui était enregistrée, avec ses jugements. */
   async function resume(position) {
     const mine = session;
-    const [last] = await store.list();
+    // Une partie importée n'est pas celle de la page.
+    const last = (await store.list()).find((g) => !g.imported);
     if (session !== mine || !last || last.id === mine.game.id) return;
     if (last.side !== mine.playingAs || Date.now() - last.date > RESUME_MS) return;
     const saved = await store.load(last.id);

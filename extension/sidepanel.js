@@ -231,6 +231,7 @@
   $('stop').addEventListener('click', () => send('stop'));
   $('review-button').addEventListener('click', () => send('review'));
   $('open-history').addEventListener('click', openHistory);
+  $('open-training').addEventListener('click', openTraining);
   $('play').addEventListener('click', () => {
     if (Number.isInteger(tab) && tab > 0) chrome.tabs.update(tab, { url: COMPUTER });
   });
@@ -243,6 +244,10 @@
 
   function openHistory() {
     if (view.page?.kind !== 'historique') send('history');
+  }
+
+  function openTraining() {
+    if (view.page?.kind !== 'entrainement') send('training');
   }
 
   /** Coup voisin dans le bilan. Avant le premier : la vue d'ensemble. */
@@ -262,6 +267,7 @@
     ArrowRight: ['Bilan : coup suivant', () => step(1)],
     f: ['Bilan : faute suivante', () => view.page?.kind === 'bilan' && send('fault')],
     h: ['Historique', openHistory],
+    t: ['Entraînement', openTraining],
     r: ['Réglages', () => toggleSettings()],
     Escape: ['Retour', () => (settings.hidden ? view.page && send('back') : toggleSettings(false))],
   };
@@ -275,7 +281,7 @@
   addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
     // Un champ garde ses propres touches ; seule Échap en sort.
-    if (event.key !== 'Escape' && event.target.closest?.('input, select')) return;
+    if (event.key !== 'Escape' && event.target.closest?.('input, select, textarea')) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (!Object.hasOwn(SHORTCUTS, key) || !port) return;
     event.preventDefault();

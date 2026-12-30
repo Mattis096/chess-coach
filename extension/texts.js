@@ -21,6 +21,17 @@
     position: 'erreur de position, sans perte de matériel',
   };
 
+  /** Ce que dit une faute répétée, et l'habitude qui la corrige. */
+  const HABITS = {
+    'mat-permis': ['Tu laisses l’adversaire te mater', 'Avant chaque coup, cherche ses échecs, et ce qu’il fera juste après.'],
+    'mat-manque': ['Tu passes à côté de mats', 'Quand son roi est exposé, regarde d’abord tous tes échecs.'],
+    'en-prise': ['Tu laisses du matériel en prise', 'Avant de lâcher ta pièce, vérifie que chacune des tiennes est défendue.'],
+    tactique: ['Tu perds du matériel en quelques coups', 'Après son coup probable, regarde encore ses prises et ses échecs.'],
+    'gain-manque': ['Tu manques des gains de matériel', 'À chaque coup adverse, demande-toi ce qu’il ne défend plus.'],
+    position: ['Tu abîmes ta position sans perdre de matériel', 'Sans tactique en vue, améliore ta pièce la moins active.'],
+  };
+  const IN_PHASE = { ouverture: 'dans l’ouverture', milieu: 'en milieu de partie', finale: 'en finale' };
+
   const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
   const percent = (x) => `${Math.round(100 * x)}\u00a0%`;
   const chances = ([before, after]) => `${percent(before)} → ${percent(after)}`;
@@ -91,6 +102,6 @@
   }
 
   globalThis.ChessCoachTexts = Object.freeze({
-    CLASS_NAMES, QUALITY_NAMES, THEME_NAMES, plural, percent, chances, formatScore, idea, plans, theoryList, whoLeft,
+    CLASS_NAMES, QUALITY_NAMES, THEME_NAMES, HABITS, IN_PHASE, plural, percent, chances, formatScore, idea, plans, theoryList, whoLeft,
   });
 })();

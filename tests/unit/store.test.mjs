@@ -3,9 +3,14 @@ import { beforeEach, test } from 'node:test';
 import '../../extension/position.js';
 import '../../extension/journal.js';
 import '../../extension/notation.js';
+import '../../extension/revision.js';
 import '../../extension/texts.js';
 import '../../extension/games.js';
 import '../../extension/store.js';
+import '../../extension/backup.js';
+import '../../extension/pgn.js';
+import '../../extension/endgames.js';
+import '../../extension/trainer.js';
 import '../../extension/review.js';
 
 const store = globalThis.ChessCoachStore;

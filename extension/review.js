@@ -1,4 +1,5 @@
-// Pages qui remplacent le jeu dans le panneau : bilan d'une partie, exercices, historique.
+// Pages qui remplacent le jeu dans le panneau : bilan d'une partie, exercices, historique. Les autres
+// entraînements sont dans trainer.js.
 //
 // Ce module décide quoi montrer et demande ce qu'il lui manque ; il ne lit jamais la page.
 (() => {
@@ -6,6 +7,8 @@
   const { createJournal, worst, moveNumber } = globalThis.ChessCoachJournal;
   const Games = globalThis.ChessCoachGames;
   const Texts = globalThis.ChessCoachTexts;
+  const Revision = globalThis.ChessCoachRevision;
+  const { createTrainer } = globalThis.ChessCoachTrainer;
   const store = globalThis.ChessCoachStore;
 
   /** Temps pour juger un coup, et pour chercher les raisons du meilleur. */
@@ -30,9 +33,9 @@
   }
 
   function toRecord(game) {
-    const { id, date, side, bot, result, opening, solved, journal } = game;
+    const { id, date, side, bot, result, opening, solved, cards, imported, journal } = game;
     return {
-      id, date, side, bot, result, opening, solved,
+      id, date, side, bot, result, opening, solved, ...(cards && { cards }), ...(imported && { imported }),
       positions: journal.before(Infinity),
       verdicts: journal.verdicts(side),
     };
@@ -59,13 +62,36 @@
       return () => mine !== token;
     };
 
-    function show(next) {
+    function display(next) {
       page = next;
       host.show(next);
     }
 
+    function show(next) {
+      trainer.leave();
+      display(next);
+    }
+
+    const trainer = createTrainer({
+      show(next) {
+        current = series = null;
+        fromHistory = false;
+        display(next);
+      },
+      watch, arrowOf, close,
+      send: host.send,
+      request: host.request,
+      save: host.save,
+      openGame(id) {
+        fromHistory = true;
+        openGame(id);
+      },
+      drill: drillFaults,
+    });
+
     function close() {
       token++;
+      trainer.leave();
       current = series = null;
       fromHistory = false;
       if (page) show(null);
@@ -97,6 +123,8 @@
           continue;
         }
         applyVerdict(game.journal, from, to, reply);
+        // Une longue partie importée se juge en une minute : rien n'est perdu si le joueur s'en va.
+        if (game.imported) host.save(game);
       }
       const report = await host.send({ type: 'opening', fens: historyBefore(game, Infinity) });
       if (stale() || !report) return;
@@ -148,6 +176,7 @@
         nextFault: faults.some((m) => index === null || m.ply > moves[index].ply),
         pgn: moves.length > 0 ? Games.toPgn(game, moves) : null,
         file: `${new Date(game.date).toISOString().slice(0, 10)}-${game.bot}.pgn`.replace(/[^\w.-]+/g, '-'),
+        explore: index !== null && explorable(index) !== null,
         back: fromHistory ? 'Retour à l’historique' : 'Retour à la partie',
       };
       const detail = index === null ? overview() : moveDetail(moves[index]);
@@ -156,6 +185,16 @@
       if (move?.verdict && needsReasons(move)) explainBest(game, move.verdict, stale, () => {
         show({ ...base, ...moveDetail(move) });
       });
+    }
+
+    /** Position d'où essayer autre chose : avant ton coup, ou après celui de l'adversaire. */
+    function explorable(index) {
+      const { game, moves } = current;
+      const move = moves[index]?.mine ? moves[index] : moves[index + 1];
+      if (!move?.mine) return null;
+      return {
+        fen: move.fen, side: game.side, chance: move.chances?.[0] ?? null, history: historyBefore(game, move.ply),
+      };
     }
 
     const needsReasons = ({ class: quality, verdict }) => Games.FAULTS.includes(quality) && !verdict.reasons;
@@ -300,7 +339,7 @@
       if (state === 'trouve') lines.push({ text: last.text });
       if (done) {
         arrows.push(arrowOf(v.best));
-        lines.push(...bestLines(v));
+        lines.push(...bestLines(v), { minor: true, text: Revision.announce(game.cards?.[v.ply], Date.now()) });
       }
       show({
         kind: 'exercice',
@@ -348,7 +387,7 @@
 
     function solved(text) {
       series.last = { text };
-      // Trouvé après un indice ou un essai raté : il reviendra dans une autre série.
+      // Trouvé après un indice ou un essai raté : il reviendra dès la prochaine série.
       finishExercise('trouve', series.tries === 0 && !series.clue ? 'trouve' : 'aide');
     }
 
@@ -356,7 +395,10 @@
       const stale = watch();
       const { game, verdict } = series;
       series.state = state;
-      game.solved[verdict.ply] = mark;
+      const { ply } = verdict;
+      const known = Revision.faultCard({ card: game.cards?.[ply], solved: game.solved[ply] === 'trouve' }, game.date);
+      game.cards = { ...game.cards, [ply]: Revision.review(known, mark === 'trouve', Date.now()) };
+      game.solved[ply] = mark;
       host.save(game);
       showExercise();
       if (!verdict.reasons) explainBest(game, verdict, stale, showExercise);
@@ -366,7 +408,7 @@
 
     // --- Historique ---
 
-    async function history() {
+    async function history(notice = null) {
       const stale = watch();
       current = series = null;
       fromHistory = true;
@@ -382,6 +424,8 @@
           mistakes: Games.count(faults, 'erreur'),
         })),
         stats: Games.statistics(games),
+        due: Games.dueFaults(games, Date.now()).length,
+        notice,
         back: 'Retour à la partie',
       });
     }
@@ -402,20 +446,29 @@
       else history();
     }
 
-    /** Fautes pas encore trouvées sans aide, des parties les plus récentes aux plus anciennes. */
+    /** Fautes à revoir aujourd'hui : voir revision.js. */
     async function drillAll() {
       const stale = watch();
+      const back = trainer.isActive()
+        ? { label: 'Retour à l’entraînement', go: trainer.menu }
+        : { label: 'Retour à l’historique', go: () => history() };
+      const games = await store.list();
+      if (!stale()) drillFaults(Games.dueFaults(games, Date.now()), back);
+    }
+
+    /** `faults` : { id, ply }, dans l'ordre voulu. Chaque partie n'est lue qu'une fois. */
+    async function drillFaults(faults, back) {
+      const stale = watch();
+      const games = new Map();
       const items = [];
-      for (const { id, faults } of await store.list()) {
-        if (items.length >= SERIES) break;
-        const waiting = new Set(faults.filter((f) => !f.solved).map((f) => f.ply));
-        if (waiting.size === 0) continue;
-        const game = await gameOf(id);
+      for (const { id, ply } of faults.slice(0, SERIES)) {
+        if (!games.has(id)) games.set(id, await gameOf(id));
         if (stale()) return;
-        if (!game) continue;
-        items.push(...itemsOf(game, game.journal.verdicts(game.side).filter((v) => waiting.has(v.ply))));
+        const game = games.get(id);
+        const verdict = game?.journal.verdicts(game.side).find((v) => v.ply === ply);
+        if (verdict) items.push({ game, verdict });
       }
-      if (!stale()) drill(items.slice(0, SERIES), { label: 'Retour à l’historique', go: history });
+      drill(items, back);
     }
 
     function backToReview() {
@@ -425,13 +478,32 @@
     }
 
     function back() {
+      if (trainer.isActive()) return trainer.back();
       if (series) return series.back.go();
       if (page && page.kind !== 'historique' && fromHistory) return history();
       close();
     }
 
     const actions = {
-      history,
+      ...trainer.actions,
+      history: () => history(),
+      restore: async ({ text }) => {
+        const notice = await trainer.restore({ text });
+        if (page?.kind === 'historique') history(notice);
+      },
+      explore: () => {
+        if (!current || series || current.index === null) return;
+        const from = explorable(current.index);
+        if (!from) return;
+        const [index, past] = [current.index, fromHistory];
+        // La page suivante oublie le bilan : on y revient au même coup.
+        const kept = current;
+        trainer.explore(from, () => {
+          current = kept;
+          fromHistory = past;
+          select(index);
+        });
+      },
       openGame: ({ id }) => openGame(id),
       removeGame: async ({ id }) => {
         await store.remove(id);
@@ -458,7 +530,7 @@
         const items = itemsOf(current.game, worst(current.verdicts, Infinity));
         drill(items, { label: 'Retour au bilan', go: backToReview });
       },
-      attempt: ({ move }) => attempt(move),
+      attempt: ({ move }) => (trainer.isActive() ? trainer.play(move) : attempt(move)),
       clue: () => {
         if (!series || !['cherche', 'rate'].includes(series.state)) return;
         series.clue = true;

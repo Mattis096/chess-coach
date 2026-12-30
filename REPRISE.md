@@ -5,7 +5,7 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (62 tests Rust, 52 Node, 65 dans Chromium, tous verts au moment du commit) :
+Fait et testé (64 tests Rust, 66 Node, 70 dans Chromium) :
 
 - moteur avec le réseau `h2`, accepté au SPRT contre `h1` ;
 - quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
@@ -14,6 +14,7 @@ Fait et testé (62 tests Rust, 52 Node, 65 dans Chromium, tous verts au moment d
 - trois coups proposés, menaces adverses en rouge, et cinq interrupteurs d'aides dans le panneau ;
 - panneau et bilan à l'image de chess.com : bulle du coach, précision, coups par qualité, phases ;
 - Chess960 et positions choisies : roque, départ réel de la partie, bilan et export PGN ;
+- révision espacée des fautes, « Et si ? », ouvertures, 12 finales, points faibles, import PGN, sauvegarde ;
 - panneau latéral : réglages, thème, notation, raccourcis clavier ;
 - flèches de cavalier en L, comme sur chess.com.
 
@@ -87,8 +88,8 @@ heure en tout. Avec environ 200 M de positions, l'entraînement prend aussi plus
 
 - Tout ce qui dépend du vrai chess.com : panneau, flèche, reprise après rechargement. Les tests passent
   sur la fausse page locale seulement. Liste dans `docs/verifications.md`.
-- L'adresse en fin de partie. Si elle quitte `/play/computer`, le bilan disparaît avec le panneau, mais
-  la partie reste dans l'historique.
+- Le panneau après la fin d'une partie. L'adresse devient `/game/computer/<numéro>` (constaté le
+  30 décembre 2026) et elle est maintenant autorisée ; reste à le voir fonctionner sur le vrai site.
 - Les raccourcis `Alt+Maj+C` et `Alt+Maj+I`, qui passent par Chrome lui-même.
 - Les durées affichées sous le curseur viennent d'un Core Ultra 5 125U : ailleurs, elles changent.
 

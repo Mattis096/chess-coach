@@ -4,6 +4,7 @@
 (() => {
   const { parseFen } = globalThis.ChessCoachPosition;
   const { convert } = globalThis.ChessCoachNotation;
+  const { isDue, faultCard } = globalThis.ChessCoachRevision;
 
   const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
   const FAULTS = ['gaffe', 'erreur', 'imprecision'];
@@ -125,7 +126,7 @@
   }
 
   /** Ce qui reste dans l'index, pour l'historique et les statistiques sans relire chaque partie. */
-  function summarize({ id, date, side, bot, result, opening, verdicts, solved = {} }) {
+  function summarize({ id, date, side, bot, result, opening, verdicts, solved = {}, cards = {}, imported = false }) {
     const judged = verdicts.filter((v) => v.class && !v.failed);
     const phases = {};
     let total = 0;
@@ -139,9 +140,10 @@
       .filter((v) => FAULTS.includes(v.class))
       .map((v) => ({
         ply: v.ply, class: v.class, theme: v.theme ?? null, solved: solved[v.ply] === 'trouve',
+        phase: phaseOf(v.fen), card: cards[v.ply] ?? null,
       }));
     return {
-      id, date, side, bot, result, opening, phases, faults,
+      id, date, side, bot, result, opening, phases, faults, ...(imported && { imported }),
       moves: judged.length,
       loss: judged.length > 0 ? total / judged.length : null,
     };
@@ -178,6 +180,52 @@
     };
   }
 
+  /** Fautes à revoir maintenant : d'abord celles déjà travaillées, puis les nouvelles, récentes d'abord. */
+  function dueFaults(games, now) {
+    return games
+      .flatMap(({ id, date, faults }) => faults.map((f) => ({ ...f, id, date, card: faultCard(f, date) })))
+      .filter((f) => isDue(f.card, now))
+      .sort((a, b) => Number(!a.card) - Number(!b.card) || (a.card?.due ?? 0) - (b.card?.due ?? 0) || b.date - a.date);
+  }
+
+  /** Prochaine révision prévue après `now`, ou nul. */
+  function nextFault(games, now) {
+    const later = games
+      .flatMap(({ date, faults }) => faults.map((f) => faultCard(f, date)?.due))
+      .filter((due) => due > now);
+    return later.length > 0 ? Math.min(...later) : null;
+  }
+
+  const WEIGHTS = { gaffe: 3, erreur: 2, imprecision: 1 };
+  /** Sous ce nombre de fautes, une habitude ne se distingue pas du hasard. */
+  const ENOUGH_FAULTS = 5;
+  const ENOUGH_ALIKE = 3;
+
+  /**
+   * Les trois habitudes qui coûtent le plus. La phase n'est citée que si elle réunit au moins trois
+   * de ces fautes et plus de la moitié. `phase` : celle où un coup perd nettement plus qu'ailleurs.
+   */
+  function weaknesses(games) {
+    const faults = games.flatMap((g) => g.faults).filter((f) => f.theme);
+    if (faults.length < ENOUGH_FAULTS) return { faults: faults.length, habits: [], phase: null };
+    const habits = [...new Set(faults.map((f) => f.theme))].map((theme) => {
+      const alike = faults.filter((f) => f.theme === theme);
+      const phases = ['ouverture', 'milieu', 'finale']
+        .map((name) => ({ name, times: alike.filter((f) => f.phase === name).length }))
+        .sort((a, b) => b.times - a.times);
+      const [{ name, times }] = phases;
+      return {
+        theme,
+        times: alike.length,
+        weight: alike.reduce((sum, f) => sum + WEIGHTS[f.class], 0),
+        phase: times >= ENOUGH_ALIKE && times > alike.length / 2 ? { name, times } : null,
+      };
+    }).filter((h) => h.times >= ENOUGH_ALIKE).sort((a, b) => b.weight - a.weight).slice(0, 3);
+    const phases = statistics(games).phases.sort((a, b) => b.loss - a.loss);
+    const clear = phases.length > 1 && phases[0].loss >= 1.3 * phases[1].loss;
+    return { faults: faults.length, habits, phase: clear ? phases[0] : null };
+  }
+
   // --- PGN ---
 
   const tag = (name, value) => `[${name} "${String(value).replace(/[\\"]/g, '\\$&')}"]`;
@@ -194,15 +242,15 @@
     return moves.slice(Math.max(from, 0));
   }
 
-  function toPgn({ date, side, bot, result, opening }, all) {
+  function toPgn({ date, side, bot, result, opening, imported = false }, all) {
     const moves = unbroken(all);
     const day = new Date(date);
     const two = (n) => String(n).padStart(2, '0');
     const names = side === 1 ? ['Joueur', bot] : [bot, 'Joueur'];
     const code = resultCode(result);
     const tags = [
-      tag('Event', 'Partie contre l’ordinateur'),
-      tag('Site', 'https://www.chess.com/play/computer'),
+      tag('Event', imported ? '?' : 'Partie contre l’ordinateur'),
+      tag('Site', imported ? '?' : 'https://www.chess.com/play/computer'),
       tag('Date', `${day.getFullYear()}.${two(day.getMonth() + 1)}.${two(day.getDate())}`),
       tag('Round', '-'),
       tag('White', names[0]),
@@ -245,5 +293,6 @@
 
   globalThis.ChessCoachGames = Object.freeze({
     FAULTS, MARKS, QUALITIES, classOf, qualityOf, accuracyOf, report, timeline, curve, phaseOf, summarize, statistics, count, resultCode, toPgn,
+    dueFaults, nextFault, weaknesses,
   });
 })();

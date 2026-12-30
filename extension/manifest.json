@@ -28,8 +28,9 @@
     {
       "matches": ["https://www.chess.com/*"],
       "js": [
-        "whitelist.js", "position.js", "journal.js", "notation.js", "texts.js", "games.js", "store.js",
-        "draw.js", "overlay.js", "panel.js", "review.js", "content.js"
+        "whitelist.js", "position.js", "journal.js", "notation.js", "revision.js", "texts.js", "games.js",
+        "store.js", "backup.js", "pgn.js", "endgames.js", "draw.js", "overlay.js", "panel.js", "trainer.js",
+        "review.js", "content.js"
       ],
       "run_at": "document_idle"
     }

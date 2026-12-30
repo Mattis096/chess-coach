@@ -105,12 +105,23 @@
     return [chart];
   }
 
-  function download(name, text) {
+  function download(name, text, type = 'application/x-chess-pgn') {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([text], { type: 'application/x-chess-pgn' }));
+    link.href = URL.createObjectURL(new Blob([text], { type }));
     link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  /** Fait choisir un fichier au joueur, puis en donne le texte. */
+  function pickFile(accept, onText) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.addEventListener('change', async () => {
+      if (input.files[0]) onText(await input.files[0].text());
+    });
+    input.click();
   }
 
   /** Bulle du coach : ce qu'il y a à retenir, avec la pastille du coup s'il y en a un. */
@@ -194,7 +205,10 @@
       drill.disabled = page.faults === 0;
       const pgn = ui.button('secondary', 'PGN', () => download(page.file, page.pgn));
       pgn.title = 'Télécharger la partie au format PGN';
-      tools.append(drill, pgn);
+      const explore = ui.button('secondary', 'Et si ?', () => ui.send('explore'));
+      explore.title = 'Essayer un autre coup contre le moteur';
+      explore.disabled = !page.explore;
+      tools.append(drill, explore);
       if (index === null) {
         drill.className = 'secondary';
         steps.replaceChildren(fault, drill, pgn);
@@ -208,9 +222,16 @@
 
   // --- Exercice ---
 
-  /** Échiquier où l'on joue : clic, glisser, ou flèches et Entrée. */
-  function playBoard(page, ui, onPromotion) {
+  /**
+   * Échiquier où l'on joue : clic, glisser, ou flèches et Entrée. Renvoie aussi la rangée de
+   * boutons, vide sauf quand il faut choisir une pièce de promotion.
+   */
+  function playBoard(page, ui) {
     const root = ui.node('div', 'play');
+    const promotion = ui.node('div', 'steps');
+    const names = { q: 'Dame', r: 'Tour', b: 'Fou', n: 'Cavalier' };
+    const onPromotion = (moves) => promotion.replaceChildren(...moves.map((move) =>
+      ui.button('secondary', names[move[4]], () => ui.send('attempt', { move }))));
     const name = (square) => 'abcdefgh'[square % 8] + (Math.floor(square / 8) + 1);
     const between = (from, to) => page.moves.filter((m) => m.startsWith(name(from) + name(to)));
     const movable = (square) => page.moves.some((m) => m.startsWith(name(square)));
@@ -273,7 +294,7 @@
       });
     }
     draw();
-    return root;
+    return [root, promotion];
   }
 
   function exercice(page, ui) {
@@ -281,11 +302,7 @@
     const lines = ui.node('div', `lines ${page.state}`);
     lines.setAttribute('aria-live', 'polite');
     lines.append(...paragraphs(ui, page.lines));
-    const promotion = ui.node('div', 'steps');
-    const choose = (moves) => promotion.replaceChildren(...moves.map((move) => {
-      const names = { q: 'Dame', r: 'Tour', b: 'Fou', n: 'Cavalier' };
-      return ui.button('secondary', names[move[4]], () => ui.send('attempt', { move }));
-    }));
+    const [play, promotion] = playBoard(page, ui);
     const foot = ui.node('div', 'foot');
     if (done) {
       const text = page.last ? 'Terminer' : 'Exercice suivant';
@@ -301,7 +318,7 @@
     }
     return [
       backButton(ui, page), ui.node('p', 'minor', page.summary), ui.node('p', 'title', page.title),
-      playBoard(page, ui, choose), promotion, lines, foot,
+      play, promotion, lines, foot,
     ];
   }
 
@@ -339,18 +356,43 @@
     ];
   }
 
+  /** Sauvegarde et restauration. La lecture du stockage se fait ici, l'écriture côté page. */
+  function backup(ui, empty) {
+    const root = ui.node('div', 'row-even');
+    if (!empty) {
+      root.append(ui.button('secondary', 'Sauvegarder', async () => {
+        const { games, cards } = await globalThis.ChessCoachStore.everything();
+        const now = new Date();
+        const name = `chess-coach-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}.json`;
+        download(name, globalThis.ChessCoachBackup.pack(games, cards, now.getTime()), 'application/json');
+      }));
+    }
+    root.append(ui.button('secondary', 'Restaurer', () => pickFile('.json,application/json', (text) => ui.send('restore', { text }))));
+    return root;
+  }
+
+  function notice(ui, text) {
+    if (!text) return [];
+    const node = ui.node('p', 'notice', text);
+    node.setAttribute('role', 'status');
+    return [node];
+  }
+
   function historique(page, ui) {
     const { games, stats } = page;
     if (games.length === 0) {
       return [
         backButton(ui, page),
         ui.node('p', 'title', 'Historique'),
+        ...notice(ui, page.notice),
         ui.node('p', 'minor', 'Aucune partie enregistrée. Les prochaines le seront ici, sur cet ordinateur seulement.'),
+        backup(ui, true),
       ];
     }
     const parts = [
       backButton(ui, page),
       ui.node('p', 'title', 'Historique'),
+      ...notice(ui, page.notice),
       ui.node('p', 'minor', `${plural(stats.games, 'partie')}. Coups jugés : ${stats.moves}.`),
     ];
     if (stats.trend.length > 1) parts.push(...trendChart(ui, stats.trend));
@@ -387,12 +429,12 @@
       item.append(open, remove);
       list.append(item);
     }
-    parts.push(list, careful(
+    parts.push(list, ui.node('h2', '', 'Sauvegarde'), backup(ui, false), careful(
       ui, 'link', 'Effacer tout l’historique', 'Cliquer encore pour tout effacer',
       () => ui.send('clearGames'),
     ));
     const drill = ui.button('primary', 'Rejouer mes anciennes erreurs', () => ui.send('drillAll'));
-    drill.disabled = stats.unsolved === 0;
+    drill.disabled = page.due === 0;
     const foot = ui.node('div', 'foot');
     foot.append(drill);
     return [...parts, foot];
@@ -402,6 +444,10 @@
 
   const PAGES = { bilan, exercice, historique, attente };
   const render = (page, ui) => PAGES[page.kind](page, ui);
+  /** Pages définies ailleurs : nom → fonction. */
+  const register = (pages) => Object.assign(PAGES, pages);
 
-  globalThis.ChessCoachPages = Object.freeze({ render, moveList, paragraphs });
+  globalThis.ChessCoachPages = Object.freeze({
+    render, register, moveList, paragraphs, backButton, playBoard, pickFile,
+  });
 })();
