@@ -112,7 +112,9 @@
       const { game, report } = current;
       const verdicts = game.journal.verdicts(game.side);
       current.verdicts = verdicts;
-      current.moves = report.ok ? Games.timeline({ side: game.side, played: report.played, verdicts }) : [];
+      current.moves = report.ok ? Games.timeline({
+        side: game.side, played: report.played, verdicts, result: game.result,
+      }) : [];
       current.curve = Games.curve({ verdicts, result: game.result, side: game.side });
     }
 
@@ -137,7 +139,9 @@
         kind: 'bilan',
         summary: verdicts.length > 0 ? summary(verdicts) : 'Rien à juger',
         flipped: game.side === 2,
-        moves: moves.map(({ ply, san, side, mine, class: quality }) => ({ ply, san, side, mine, class: quality })),
+        moves: moves.map(({ ply, san, side, mine, class: name, quality }) => ({
+          ply, san, side, mine, class: name, quality,
+        })),
         curve,
         index,
         faults: faults.length,
@@ -166,25 +170,30 @@
             : 'Je n’ai pas vu tes coups, et la liste de la page est illisible.',
         };
       }
+      const players = [
+        { name: 'Toi', side: game.side, ...Games.report(moves, true) },
+        { name: game.bot, side: 3 - game.side, ...Games.report(moves, false) },
+      ];
       const lines = [];
       if (faultsOf().length === 0) lines.push({ text: 'Aucune faute relevée sur ces coups.' });
-      if (!report.ok || (!report.name && !report.exit)) return { title: 'Vue d’ensemble', lines };
+      if (!report.ok || (!report.name && !report.exit)) return { players, title: 'Ouverture inconnue', lines };
       const title = report.name ? `Ouverture : ${report.name} (${report.code})` : 'Ouverture : hors du livre';
       const plans = report.name ? Texts.plans(report, game.side) : [];
       const { exit } = report;
       if (!exit) {
         lines.push({ text: 'Toute la partie est restée dans la théorie.' });
-        return { title, lines: [...lines, ...plans] };
+        return { players, title, lines: [...lines, ...plans] };
       }
       const { board, ply, side } = parseFen(exit.fen);
       lines.push({ text: `${Texts.whoLeft(exit, game.side)}.` });
-      if (exit.moves.length === 0) return { title, lines: [...lines, ...plans] };
+      if (exit.moves.length === 0) return { players, title, lines: [...lines, ...plans] };
       lines.push({ text: `Le livre propose : ${Texts.theoryList(exit.moves)}.` });
       const verdict = game.journal.verdict(ply);
       if (side === game.side && verdict?.class === 'bon') {
         lines.push({ minor: true, text: `Ton coup reste bon : chances de gain ${Texts.chances(verdict.chances)}.` });
       }
       return {
+        players,
         title,
         board,
         arrows: [arrowOf(exit.played, true), arrowOf(exit.moves[0].move)],
@@ -195,7 +204,7 @@
 
     function moveDetail(move) {
       const { board } = parseFen(move.fen);
-      const name = Texts.CLASS_NAMES[move.class];
+      const name = Texts.QUALITY_NAMES[move.quality];
       const head = `${moveNumber(move.ply)} ${move.san}`;
       const title = name ? `${head} : ${name}` : head;
       const fault = Games.FAULTS.includes(move.class);
@@ -205,7 +214,8 @@
         const whose = move.mine ? 'Chances de gain' : 'Chances de l’ordinateur';
         aside.push({ text: `${whose} : ${Texts.chances(move.chances)}` });
       }
-      const page = { title, board, arrows: [arrowOf(move.move, fault)], aside, lines };
+      const badge = move.quality && { square: squareIndex(move.move.slice(2, 4)), quality: move.quality };
+      const page = { title, board, arrows: [arrowOf(move.move, fault)], badge, quality: move.quality, aside, lines };
       if (move.class === 'theorie') lines.push({ text: 'Coup de théorie.' });
       else if (!move.class) lines.push({ minor: true, text: 'Coup non jugé.' });
       const v = move.verdict;

@@ -5,13 +5,15 @@ suivi : tout ce qui compte est ici, dans `README.md` et dans `docs/verifications
 
 ## Où on en est
 
-Fait et testé (54 tests Rust, 43 Node, 52 dans Chromium, tous verts au moment du commit) :
+Fait et testé (58 tests Rust, 47 Node, 61 dans Chromium, tous verts au moment du commit) :
 
 - moteur avec le réseau `h2`, accepté au SPRT contre `h1` ;
 - quatre indices (idée, pièce, coup, raison), préparés d'avance dès que c'est au joueur ;
 - alerte gaffe, bilan complet avec courbe, exercices, historique local, export PGN, 210 ouvertures ;
 - un coup dont le jugement est contredit par la suite de la partie est rejugé, une seule fois ;
-- panneau latéral : réglages, thème, notation, barre d'évaluation, raccourcis clavier ;
+- trois coups proposés, menaces adverses en rouge, et cinq interrupteurs d'aides dans le panneau ;
+- panneau et bilan à l'image de chess.com : bulle du coach, précision, coups par qualité, phases ;
+- panneau latéral : réglages, thème, notation, raccourcis clavier ;
 - flèches de cavalier en L, comme sur chess.com.
 
 Le cahier des charges ne limite plus les fonctions : tout ce qui améliore l'extension est bienvenu. Les

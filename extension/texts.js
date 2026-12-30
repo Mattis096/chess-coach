@@ -8,6 +8,10 @@
   const CLASS_NAMES = {
     gaffe: 'gaffe', erreur: 'erreur', imprecision: 'imprécision', bon: 'bon coup', theorie: 'théorie',
   };
+  const QUALITY_NAMES = {
+    ...CLASS_NAMES, brillant: 'coup brillant', meilleur: 'meilleur coup', excellent: 'excellent coup',
+    manque: 'occasion manquée',
+  };
   const THEME_NAMES = {
     'mat-permis': 'mat laissé à l’adversaire',
     'mat-manque': 'mat manqué',
@@ -87,6 +91,6 @@
   }
 
   globalThis.ChessCoachTexts = Object.freeze({
-    CLASS_NAMES, THEME_NAMES, plural, percent, chances, formatScore, idea, plans, theoryList, whoLeft,
+    CLASS_NAMES, QUALITY_NAMES, THEME_NAMES, plural, percent, chances, formatScore, idea, plans, theoryList, whoLeft,
   });
 })();

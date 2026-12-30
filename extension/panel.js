@@ -23,6 +23,10 @@
       progress: null,
       hint: [],
       alert: null,
+      /** Commentaire sur ton dernier coup : { quality, text }. */
+      comment: null,
+      /** Calcul détaillé : { depth, lines: [{ score, good, moves }], text }. Nul : interrupteur coupé. */
+      engine: null,
       opening: null,
       /** Derniers coups : { ply, side, san, class }. */
       moves: [],
@@ -85,13 +89,14 @@
       setHint: (lines) => change('hint', lines),
       /** `title` nul : ferme l'alerte. */
       setAlert: (title, lines = []) => change('alert', title ? { title, lines } : null),
+      setComment: (comment) => change('comment', comment),
+      setEngine: (engine) => change('engine', engine),
       /** `info` : { name, code, lines }. Nul : aucune ouverture reconnue. */
       setOpening: (info) => change('opening', info),
       setMoves: (moves) => change('moves', moves),
       setReviewButton: (text, enabled) => change('reviewButton', { text, enabled }),
       setPage: (page) => change('page', page),
       draw: overlay.draw,
-      frame: overlay.frame,
       moveBoard: overlay.moveBoard,
       clearDrawing: overlay.clearDrawing,
       remove() {

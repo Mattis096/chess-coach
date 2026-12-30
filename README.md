@@ -4,17 +4,25 @@ Extension Chrome personnelle : des indices graduels contre l'ordinateur sur ches
 local par un moteur d'échecs écrit de zéro en Rust et compilé en WebAssembly.
 
 - **Indices** : l'idée (« il y a une tactique à trouver »), puis la pièce, le coup, et la raison.
-  Une flèche en pointillés est provisoire : le calcul continue et le coup peut encore changer. Pour une
+  Avec le coup viennent jusqu'à deux autres bons coups, en pointillés plus fins ; ceux qui coûteraient
+  autant qu'une erreur ne sont pas proposés. Tant que le calcul continue, la flèche principale est aussi
+  en pointillés : le coup peut encore changer. Pour une
   promotion, la pièce à choisir est encadrée dans le menu de chess.com.
+- **Aides**, cinq interrupteurs : barre d'évaluation ; flèches de menaces, en rouge, pour les prises et
+  les mats en un coup de l'adversaire (plus pâles pour un simple échange, absentes si la prise lui coûte) ;
+  flèches de suggestions, sans avoir à demander l'indice ; commentaires sur tes coups ; et le calcul de
+  l'ordinateur, avec le score et la suite de trois coups. Seuls les commentaires sont actifs au départ.
 - **Alerte gaffe** : après ton coup, s'il coûte cher, avec la réponse à craindre. Elle ne donne pas le
   bon coup.
 - **Ouvertures** : nom, idée des deux camps et coups de théorie, dans une section fermée par défaut.
-- **Bilan** : la courbe de tes chances de gain, tous les coups avec leur qualité, et pour chaque faute
+- **Bilan** : la précision des deux camps, le nombre de coups brillants, meilleurs, excellents… jusqu'aux
+  gaffes, et une note par phase. La précision suit la formule publiée par Lichess : celle de chess.com est
+  secrète, les deux nombres diffèrent. Puis la courbe de tes chances de gain, tous les coups avec leur qualité, et pour chaque faute
   sa cause, le meilleur coup et pourquoi. Si la suite de la partie contredit un jugement, le coup est
   rejugé. Export au format PGN.
 - **Exercices** : tes erreurs à rejouer sur le petit échiquier, avant de voir la réponse.
 - **Historique** : tes parties, tes fautes les plus fréquentes et ta progression.
-- **En option** : barre d'évaluation, flèche permanente, thème clair ou sombre, notation française,
+- **En option** : thème sombre ou clair, notation française,
   anglaise ou figurines.
 
 Tout s'affiche dans le panneau latéral de Chrome, ouvert par l'icône de l'extension ou par l'onglet

@@ -44,6 +44,37 @@ test('liste des coups : qualité du joueur et de l’ordinateur', () => {
   assert.deepEqual(moves[4].chances.map((x) => x.toFixed(2)), ['0.46', '0.44']);
 });
 
+test('qualité fine : meilleur, brillant, occasion manquée', () => {
+  const good = { class: 'bon', chances: [0.7, 0.69] };
+  assert.equal(Games.qualityOf(good), 'excellent');
+  assert.equal(Games.qualityOf({ ...good, best: true }), 'meilleur');
+  assert.equal(Games.qualityOf({ ...good, best: true, sacrifice: true }), 'brillant');
+  // Sacrifier en restant perdu n'a rien de brillant.
+  assert.equal(Games.qualityOf({ class: 'bon', chances: [0.2, 0.2], best: true, sacrifice: true }), 'meilleur');
+  assert.equal(Games.qualityOf({ class: 'bon', chances: [0.7, 0.65] }), 'bon');
+  assert.equal(Games.qualityOf({ class: 'erreur', chances: [0.9, 0.7], theme: 'gain-manque' }), 'manque');
+  assert.equal(Games.qualityOf({ class: 'gaffe', chances: [0.9, 0.1], theme: 'en-prise' }), 'gaffe');
+  assert.equal(Games.qualityOf({ class: 'theorie' }), 'theorie');
+  assert.equal(Games.qualityOf({ class: null }), null);
+  for (const quality of Games.QUALITIES) assert.ok(Texts.QUALITY_NAMES[quality], quality);
+});
+
+test('précision : 100 sans perte, décroissante, et comparée camp par camp', () => {
+  assert.ok(Games.accuracyOf([0.5, 0.5]) > 99.9);
+  assert.ok(Games.accuracyOf([0.5, 0.6]) <= 100);
+  assert.ok(Games.accuracyOf([0.9, 0.8]) > Games.accuracyOf([0.9, 0.5]));
+  assert.ok(Games.accuracyOf([1, 0]) < 1);
+  const moves = Games.timeline({ side: 2, played: PLAYED, verdicts: VERDICTS, result: RESULT });
+  // Le mat final est jugé grâce au résultat de la partie.
+  assert.deepEqual(moves.at(-1).chances, [1, 1]);
+  const [mine, other] = [Games.report(moves, true), Games.report(moves, false)];
+  assert.equal(mine.counts.gaffe, 1);
+  assert.equal(other.counts.gaffe, 0);
+  assert.ok(other.accuracy > mine.accuracy);
+  assert.equal(mine.phases.finale, null);
+  assert.equal(Games.report([], true).accuracy, null);
+});
+
 test('courbe : les coups de théorie laissent un trou, le mat ferme la partie', () => {
   const curve = Games.curve({ verdicts: VERDICTS, result: RESULT, side: 2 });
   assert.deepEqual(curve, [

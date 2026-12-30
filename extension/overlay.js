@@ -2,7 +2,7 @@
 //
 // Dans un shadow DOM, pour ne rien partager avec les styles du site.
 (() => {
-  const { COLOR, el, svg, arrow } = globalThis.ChessCoachDraw;
+  const { COLOR, BAD, el, svg, arrow } = globalThis.ChessCoachDraw;
 
   const STYLE = `
     :host { all: initial; }
@@ -18,6 +18,26 @@
     .open:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
     .open[hidden] { display: none; }
   `;
+
+  function shape({ kind, from, to, at, draft, strong }) {
+    switch (kind) {
+      case 'ring':
+        return svg('circle', {
+          cx: at.x, cy: at.y, r: 0.42, fill: 'none', stroke: COLOR, 'stroke-width': 0.09, opacity: 0.9,
+        });
+      case 'choice':
+        return svg('rect', {
+          class: 'choice', x: at.x - 0.45, y: at.y - 0.45, width: 0.9, height: 0.9, rx: 0.08,
+          fill: 'none', stroke: COLOR, 'stroke-width': 0.09,
+        });
+      case 'threat':
+        return arrow(from, to, BAD, { kind, opacity: strong ? 0.85 : 0.5 });
+      case 'alternative':
+        return arrow(from, to, COLOR, { kind, opacity: 0.75 });
+      default:
+        return arrow(from, to, COLOR, { draft });
+    }
+  }
 
   function createOverlay({ onOpen }) {
     const host = el('div');
@@ -36,25 +56,17 @@
 
     return {
       /**
-       * Dessine un repère sur la case de départ, ou la flèche si `to` est fourni.
-       * Coordonnées en cases : le SVG suit la taille de l'échiquier par son viewBox. `options` :
-       * voir `arrow` dans draw.js.
+       * Remplace tout le dessin. `marks`, du dessous au dessus, en cases (le SVG suit la taille de
+       * l'échiquier par son viewBox) :
+       * - { kind: 'arrow', from, to, draft } : coup conseillé, en pointillés s'il est provisoire ;
+       * - { kind: 'alternative', from, to } : autre bon coup ;
+       * - { kind: 'threat', from, to, strong } : prise ou mat que l'adversaire menace ;
+       * - { kind: 'ring', at } : pièce à jouer ;
+       * - { kind: 'choice', at } : pièce à prendre dans le menu de promotion.
        */
-      draw(from, to, options) {
+      draw(marks) {
         board.setAttribute('viewBox', '0 0 8 8');
-        const ring = () => svg('circle', {
-          cx: from.x, cy: from.y, r: 0.42, fill: 'none', stroke: COLOR,
-          'stroke-width': 0.09, opacity: 0.9,
-        });
-        board.replaceChildren(to ? arrow(from, to, COLOR, options) : ring());
-      },
-      /** Encadre la case centrée sur `at`, en cases : la pièce à prendre dans le menu de promotion. */
-      frame(at) {
-        board.setAttribute('viewBox', '0 0 8 8');
-        board.replaceChildren(svg('rect', {
-          class: 'choice', x: at.x - 0.45, y: at.y - 0.45, width: 0.9, height: 0.9, rx: 0.08,
-          fill: 'none', stroke: COLOR, 'stroke-width': 0.09,
-        }));
+        board.replaceChildren(...marks.map(shape));
       },
       /** Cale le SVG sur l'échiquier. `rect` nul : masque le dessin. */
       moveBoard(rect) {

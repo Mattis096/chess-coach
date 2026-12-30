@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Engine, initSync, legal, opening, replay, setHooks, signature } from '../../extension/moteur/moteur.js';
+import { Engine, initSync, legal, opening, replay, setHooks, signature, threats } from '../../extension/moteur/moteur.js';
 for (const name of ['position', 'notation', 'journal', 'games', 'texts', 'store', 'review']) {
   await import(`../../extension/${name}.js`);
 }
@@ -72,6 +72,29 @@ test('progression et arrêt en cours de calcul', () => {
   stop = false;
   assert.equal(JSON.parse(engine.analyse(START, '', 8, 30_000)).depth, 8);
   setHooks({ stopped: () => false, progress() {} });
+});
+
+test('autres coups : jamais le meilleur, et aucun si le coup est forcé', () => {
+  const engine = new Engine(8);
+  const best = JSON.parse(engine.analyse(START, '', 8, 5000));
+  const { ok, lines } = JSON.parse(engine.others(START, '', best.move, 2, 8, 5000));
+  assert.ok(ok);
+  assert.equal(lines.length, 2);
+  assert.equal(new Set([best.move, ...lines.map((l) => l.move)]).size, 3);
+  assert.ok(lines[0].chance >= lines[1].chance);
+  // Roi en coin, une seule case de fuite.
+  const forced = '7k/8/8/8/8/8/1r6/K7 w - - 0 1';
+  const only = JSON.parse(legal(forced)).moves;
+  assert.equal(only.length, 1);
+  assert.deepEqual(JSON.parse(engine.others(forced, '', only[0], 2, 4, 500)).lines, []);
+  assert.equal(JSON.parse(engine.others(START, '', 'e2e5', 2, 4, 500)).ok, false);
+});
+
+test('menaces', () => {
+  assert.deepEqual(JSON.parse(threats('3r2k1/8/8/8/3N4/8/P7/6K1 w - - 0 1', 1)), {
+    ok: true, threats: [{ move: 'd8d4', kind: 'gain' }],
+  });
+  assert.equal(JSON.parse(threats('x', 1)).ok, false);
 });
 
 test('coups légaux', () => {

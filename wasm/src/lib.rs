@@ -7,7 +7,9 @@ use engine::judge::{judge, path, win_chance};
 use engine::openings::{Theory, book};
 use engine::san::{Language, line_to_san, parse_san, to_san};
 use engine::search::{Line, mate_in};
-use engine::{Color, Evaluation, Game, Limits, Move, Position, Searcher, legal_moves};
+use engine::see::see;
+use engine::threats::threats as find_threats;
+use engine::{Color, Evaluation, Game, Limits, Move, PieceType, Position, Searcher, legal_moves};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -87,6 +89,44 @@ impl Engine {
             Some(line) => analysis(&game.pos, line, result.nodes, result.elapsed_ms),
             None => error("aucun coup trouvé"),
         }
+    }
+
+    /// Les `count` meilleurs coups après `best`, déjà trouvé par `analyse`. Le meilleur garde ainsi
+    /// toute sa recherche, et ne peut pas changer ici.
+    pub fn others(
+        &mut self,
+        fen: &str,
+        history: &str,
+        best: &str,
+        count: usize,
+        depth: i32,
+        ms: f64,
+    ) -> String {
+        let game = match read_game(fen, history) {
+            Ok(g) => g,
+            Err(e) => return error(&e),
+        };
+        let moves = legal_moves(&game.pos);
+        let Some(&best) = moves.iter().find(|m| m.to_string() == best) else {
+            return error("coup illégal");
+        };
+        if moves.len() == 1 {
+            return "{\"ok\":true,\"lines\":[]}".into();
+        }
+        let limits = Limits {
+            depth: depth.clamp(1, MAX_DEPTH),
+            multi_pv: count.clamp(1, 4),
+            ..Limits::move_time(budget(ms))
+        };
+        self.searcher.avoid = Some(best);
+        let result = self.searcher.search(&game, limits, &mut |_| {});
+        self.searcher.avoid = None;
+        let lines: Vec<String> = result
+            .lines
+            .iter()
+            .map(|line| analysis(&game.pos, line, result.nodes, result.elapsed_ms))
+            .collect();
+        format!("{{\"ok\":true,\"lines\":[{}]}}", lines.join(","))
     }
 
     /// Raisons d'un coup, tirées de la recherche et des motifs.
@@ -248,6 +288,32 @@ pub fn legal(fen: &str) -> String {
     format!("{{\"ok\":true,\"moves\":{}}}", list(&moves))
 }
 
+/// Prises et mats en un coup que l'adversaire de `victim` (1 : blancs, 2 : noirs) menace.
+#[wasm_bindgen]
+pub fn threats(fen: &str, victim: u8) -> String {
+    let pos = match Position::from_fen(fen) {
+        Ok(p) => p,
+        Err(e) => return error(&format!("position refusée : {e}")),
+    };
+    let victim = if victim == 1 { Color::White } else { Color::Black };
+    let items: Vec<String> = find_threats(&pos, victim)
+        .iter()
+        .map(|t| {
+            let ends = format!("{}{}", t.from, t.to);
+            format!("{{\"move\":{},\"kind\":{}}}", quote(&ends), quote(t.kind.code()))
+        })
+        .collect();
+    format!("{{\"ok\":true,\"threats\":[{}]}}", items.join(","))
+}
+
+/// Perte, en centipions, à partir de laquelle une pièce laissée à la prise est un sacrifice : la
+/// qualité (tour contre pièce mineure) compte, un pion non.
+const SACRIFICE: i32 = -150;
+
+fn is_sacrifice(pos: &Position, mv: Move) -> bool {
+    pos.piece_on(mv.from()).kind() != Some(PieceType::Pawn) && see(pos, mv) <= SACRIFICE
+}
+
 /// Coups joués entre les positions connues. Un trou d'une position est comblé s'il n'y a qu'un
 /// chemin ; au-delà, les coups manquent.
 fn played(seen: &[Position]) -> String {
@@ -256,11 +322,12 @@ fn played(seen: &[Position]) -> String {
         let mut pos = pair[0];
         for mv in path(&pair[0], &pair[1]).unwrap_or_default() {
             items.push(format!(
-                "{{\"fen\":{},\"move\":{},\"san\":{},\"theory\":{}}}",
+                "{{\"fen\":{},\"move\":{},\"san\":{},\"theory\":{},\"sacrifice\":{}}}",
                 quote(&pos.to_fen()),
                 quote(&mv.to_string()),
                 quote(&to_san(&pos, mv, Language::French)),
                 book().is_theory(&pos, mv),
+                is_sacrifice(&pos, mv),
             ));
             pos = pos.make(mv);
         }

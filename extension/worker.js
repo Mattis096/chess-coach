@@ -26,11 +26,13 @@ const ready = init().then(() => {
 });
 
 /** Renvoie le JSON produit par le moteur. */
-function handle(engine, { type, fen, after, depth, history, move, ms }) {
+function handle(engine, { type, fen, after, depth, history, move, count, ms }) {
   const seen = history.join('\n');
   switch (type) {
     case 'analyse':
       return engine.analyse(fen, seen, depth, ms);
+    case 'others':
+      return engine.others(fen, seen, move, count, depth, ms);
     case 'explain':
       return engine.explain(fen, seen, move, ms);
     case 'judge':

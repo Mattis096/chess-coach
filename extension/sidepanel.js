@@ -3,7 +3,7 @@
 // Il ne lit ni la page ni l'URL. Sans content script en face (page non autorisée), il n'a rien
 // à montrer : il se vide aussitôt, puis se ferme.
 (() => {
-  const { el } = globalThis.ChessCoachDraw;
+  const { el, qualityIcon } = globalThis.ChessCoachDraw;
   const { convert } = globalThis.ChessCoachNotation;
   const { percent } = globalThis.ChessCoachTexts;
   const Pages = globalThis.ChessCoachPages;
@@ -16,6 +16,9 @@
 
   const $ = (id) => document.getElementById(id);
   const settings = $('settings');
+  /** Les cinq interrupteurs, visibles pendant la partie. */
+  const AIDS = ['bar', 'threats', 'alwaysArrow', 'alert', 'engine'];
+  const aids = $('aids').querySelector('form');
   let port = null;
   let view = {};
   let shown = {};
@@ -41,12 +44,13 @@
   /** Un afficheur par morceau d'état. Seuls ceux dont la valeur change sont appelés. */
   const render = {
     settings(values) {
-      for (const name of ['alert', 'alwaysArrow', 'bar']) settings.elements[name].checked = values[name];
+      for (const name of AIDS) aids.elements[name].checked = values[name];
       for (const name of ['notation', 'theme']) settings.elements[name].value = values[name];
       settings.elements.ahead.value = String(values.ahead);
       document.documentElement.dataset.theme = values.theme;
       showAhead();
       $('opening').open = values.opening;
+      $('aids').open = values.aids;
     },
     status({ text: value, warn }) {
       $('status').textContent = text(value);
@@ -90,6 +94,26 @@
       $('alert').replaceChildren(
         ui.node('strong', '', alert.title), close, ...alert.lines.map((l) => ui.node('p', '', l)),
       );
+    },
+    comment(comment) {
+      $('comment').hidden = !comment;
+      $('comment').replaceChildren(...(comment
+        ? [...(comment.quality ? [qualityIcon(comment.quality)] : []), ui.node('span', '', comment.text)]
+        : []));
+    },
+    engine(engine) {
+      $('engine').hidden = !engine;
+      if (!engine) return $('engine').replaceChildren();
+      const head = ui.node('p', 'head', 'Ordinateur');
+      if (engine.depth) head.append(ui.node('small', '', `profondeur ${engine.depth}`));
+      const rows = engine.lines.map(({ score, good, moves }) => {
+        const row = ui.node('p', 'variation');
+        row.append(ui.node('b', good ? 'good' : 'bad', score), ui.node('span', '', moves));
+        row.title = text(moves);
+        return row;
+      });
+      if (engine.text) rows.push(ui.node('p', 'minor', engine.text));
+      $('engine').replaceChildren(head, ...rows);
     },
     opening(info) {
       $('opening').hidden = !info;
@@ -146,7 +170,7 @@
     shown = {};
     $('waiting').hidden = false;
     $('game').hidden = $('page').hidden = $('bar').hidden = true;
-    for (const id of ['score', 'status', 'hint', 'alert', 'moves', 'page']) $(id).replaceChildren();
+    for (const id of ['score', 'status', 'hint', 'alert', 'comment', 'engine', 'moves', 'page']) $(id).replaceChildren();
     closing ||= setTimeout(() => window.close(), CLOSE_MS);
   }
 
@@ -188,6 +212,8 @@
   $('open-settings').addEventListener('click', () => toggleSettings());
   settings.addEventListener('submit', (event) => event.preventDefault());
   settings.elements.ahead.addEventListener('input', showAhead);
+  aids.addEventListener('submit', (event) => event.preventDefault());
+  aids.addEventListener('change', ({ target }) => send('settings', { changes: { [target.name]: target.checked } }));
   settings.addEventListener('change', ({ target }) => {
     if (target.name === 'pace') {
       settings.elements.ahead.value = target.value;
@@ -208,10 +234,12 @@
   $('play').addEventListener('click', () => {
     if (Number.isInteger(tab) && tab > 0) chrome.tabs.update(tab, { url: COMPUTER });
   });
-  $('opening').addEventListener('toggle', () => {
-    const { open } = $('opening');
-    if (shown.settings && view.settings.opening !== open) send('settings', { changes: { opening: open } });
-  });
+  for (const id of ['opening', 'aids']) {
+    $(id).addEventListener('toggle', () => {
+      const { open } = $(id);
+      if (shown.settings && view.settings[id] !== open) send('settings', { changes: { [id]: open } });
+    });
+  }
 
   function openHistory() {
     if (view.page?.kind !== 'historique') send('history');

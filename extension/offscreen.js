@@ -2,7 +2,7 @@
 //
 // Annuler, c'est lever un drapeau en mémoire partagée : le moteur s'arrête en une milliseconde
 // environ et garde sa table. Sans mémoire partagée, il faut tuer le Worker et tout recharger.
-import init, { legal, opening, replay } from './moteur/moteur.js';
+import init, { legal, opening, replay, threats } from './moteur/moteur.js';
 
 const IDLE_MS = 5 * 60 * 1000;
 const shared = globalThis.crossOriginIsolated ? new SharedArrayBuffer(4) : null;
@@ -13,6 +13,7 @@ const INSTANT = {
   opening: ({ fens }) => opening(fens.join('\n')),
   replay: ({ moves }) => replay(moves),
   legal: ({ fen }) => legal(fen),
+  threats: ({ fen, victim }) => threats(fen, victim),
 };
 let instantReady = null;
 
@@ -86,7 +87,7 @@ function cancelTab(tab) {
 /** Le joueur se contente de ce qui est déjà calculé. Un jugement écourté, lui, serait faux. */
 function stopTab(tab) {
   if (active?.message.tab !== tab || active.answered) return;
-  if (!['analyse', 'explain'].includes(active.message.type)) return;
+  if (!['analyse', 'others', 'explain'].includes(active.message.type)) return;
   if (!stopFlag && !active.latest) return;
   active.stopped = true;
   if (!interrupt()) finish(active.latest);

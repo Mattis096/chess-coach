@@ -4,13 +4,18 @@
 // { node(tag, classe, texte), button(classe, texte, clic), send(type, contenu) }, où les textes
 // passent par la notation choisie.
 (() => {
-  const { COLOR, BAD, miniBoard, squareAt } = globalThis.ChessCoachDraw;
+  const { COLOR, BAD, miniBoard, qualityIcon, squareAt } = globalThis.ChessCoachDraw;
   const { moveNumber } = globalThis.ChessCoachJournal;
-  const { MARKS } = globalThis.ChessCoachGames;
-  const { CLASS_NAMES, THEME_NAMES, percent, plural } = globalThis.ChessCoachTexts;
+  const { MARKS, QUALITIES } = globalThis.ChessCoachGames;
+  const { CLASS_NAMES, QUALITY_NAMES, THEME_NAMES, percent, plural } = globalThis.ChessCoachTexts;
   const { lineChart, bars } = globalThis.ChessCoachCharts;
 
   const PHASES = { ouverture: 'Ouverture', milieu: 'Milieu de partie', finale: 'Finale' };
+  /** Lignes du tableau des coups, au pluriel. */
+  const ROWS = {
+    brillant: 'Brillants', meilleur: 'Meilleurs', excellent: 'Excellents', bon: 'Bons', theorie: 'Théorie',
+    imprecision: 'Imprécisions', erreur: 'Erreurs', manque: 'Occasions manquées', gaffe: 'Gaffes',
+  };
   /** Points de pourcentage perdus par coup, à une décimale. */
   const points = (loss) => `${(100 * loss).toFixed(1).replace('.', ',')} pt`;
   const paragraphs = (ui, lines) =>
@@ -20,7 +25,7 @@
   function moveList(ui, moves, { onSelect, index = null } = {}) {
     const root = ui.node('div', 'moves');
     let row = null;
-    moves.forEach(({ ply, san, side, class: quality }, i) => {
+    moves.forEach(({ ply, san, side, class: quality, quality: fine }, i) => {
       if (!row || side === 1) {
         row = ui.node('div', 'row');
         row.append(ui.node('span', 'number', `${Math.floor(ply / 2)}.`));
@@ -36,6 +41,8 @@
         mark.title = CLASS_NAMES[quality];
         cell.append(mark);
         cell.setAttribute('aria-label', `${cell.firstChild.data}, ${CLASS_NAMES[quality]}`);
+      } else if (fine === 'brillant') {
+        cell.append(qualityIcon(fine, QUALITY_NAMES[fine]));
       } else if (quality === 'theorie') {
         cell.classList.add('theory');
         cell.title = 'Coup de théorie';
@@ -54,7 +61,7 @@
   }
 
   function board(page, label, extra = {}) {
-    return miniBoard({ board: page.board, flipped: page.flipped, arrows: page.arrows, label, ...extra });
+    return miniBoard({ board: page.board, flipped: page.flipped, arrows: page.arrows, badge: page.badge, label, ...extra });
   }
 
   function legend(ui, better) {
@@ -95,7 +102,7 @@
       at: chosen === null ? null : list.findIndex((p) => p.x === chosen),
       label: `Tes chances de gain au fil de la partie, de ${percent(curve[0].chance)} à ${percent(curve.at(-1).chance)}`,
     });
-    return [ui.node('h2', '', 'Tes chances de gain'), chart];
+    return [chart];
   }
 
   function download(name, text) {
@@ -106,12 +113,54 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
+  /** Bulle du coach : ce qu'il y a à retenir, avec la pastille du coup s'il y en a un. */
+  function bubble(ui, className, text, quality = null) {
+    const root = ui.node('div', 'coach');
+    const image = ui.node('img');
+    image.src = 'icones/48.png';
+    image.alt = '';
+    const say = ui.node('div', 'bubble');
+    if (quality) say.append(qualityIcon(quality));
+    say.append(ui.node('p', className, text));
+    root.append(image, say);
+    return root;
+  }
+
+  /** Précision des deux camps, nombre de coups par qualité, et note de chaque phase. */
+  function comparison(ui, players) {
+    const root = ui.node('div', 'versus');
+    const line = (className, name, cells, middle = null) => {
+      const row = ui.node('div', `line ${className}`);
+      row.append(ui.node('span', 'name', name), cells[0], middle ?? ui.node('span'), cells[1]);
+      root.append(row);
+    };
+    line('players', '', players.map((p) => ui.node('b', p.side === 1 ? 'white' : 'black', p.name)));
+    line('accuracy', 'Précision', players.map((p) => ui.node(
+      'b', p.side === 1 ? 'white' : 'black', p.accuracy === null ? '–' : p.accuracy.toFixed(1).replace('.', ','),
+    )));
+    for (const quality of QUALITIES) {
+      const cells = players.map((p) => ui.node('b', `count ${quality}`, String(p.counts[quality])));
+      line('', ROWS[quality], cells, qualityIcon(quality));
+    }
+    for (const [phase, name] of Object.entries(PHASES)) {
+      if (players.every((p) => !p.phases[phase])) continue;
+      const cells = players.map(({ phases }) => (phases[phase]
+        ? qualityIcon(phases[phase], ROWS[phases[phase]])
+        : ui.node('b', '', '–')));
+      line('phase', name, cells);
+    }
+    return root;
+  }
+
   function bilan(page, ui) {
     const { moves, index } = page;
     const go = (target) => ui.send('select', { index: target });
-    const parts = [backButton(ui, page), ui.node('p', 'minor', page.summary), ...chancesChart(ui, page)];
+    const parts = [backButton(ui, page)];
+    if (index === null) parts.push(ui.node('h2', 'heading', 'Bilan de la partie'), bubble(ui, '', page.summary));
+    parts.push(...chancesChart(ui, page));
+    if (page.players) parts.push(comparison(ui, page.players));
     if (moves.length > 0) parts.push(moveList(ui, moves, { index, onSelect: go }));
-    parts.push(ui.node('p', 'title', page.title));
+    parts.push(index === null ? ui.node('p', 'title', page.title) : bubble(ui, 'title', page.title, page.quality));
     if (page.board) {
       const row = ui.node('div', 'detail');
       const side = ui.node('div', 'lines');
@@ -146,7 +195,12 @@
       const pgn = ui.button('secondary', 'PGN', () => download(page.file, page.pgn));
       pgn.title = 'Télécharger la partie au format PGN';
       tools.append(drill, pgn);
-      foot.append(steps, tools);
+      if (index === null) {
+        drill.className = 'secondary';
+        steps.replaceChildren(fault, drill, pgn);
+        steps.classList.add('even');
+        foot.append(ui.button('primary', 'Commencer le bilan', () => go(0)), steps);
+      } else foot.append(steps, tools);
       parts.push(foot);
     }
     return parts;

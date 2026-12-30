@@ -128,10 +128,11 @@ async function arrowSquares(page) {
     };
     const circle = root.querySelector('svg.board > circle');
     if (circle) return { from: under(+circle.getAttribute('cx'), +circle.getAttribute('cy')) };
-    const line = root.querySelector('polyline');
-    if (!line) return null;
+    const best = root.querySelector('.arrow:not(.alternative):not(.threat)');
+    if (!best) return null;
+    const line = best.querySelector('polyline');
     const point = (node, i) => under(...node.getAttribute('points').split(' ').at(i).split(',').map(Number));
-    return { from: point(line, 0), to: point(root.querySelector('polygon'), 0) };
+    return { from: point(line, 0), to: point(best.querySelector('polygon'), 0) };
   });
 }
 
@@ -166,7 +167,7 @@ test('indices graduels : idée, pièce, coup, puis explication', async ({ page }
 
 /** Points du trait de la flèche, en cases depuis le coin haut gauche. */
 const shaft = (page) => page.evaluate(() => document.querySelector('#chess-coach').shadowRoot
-  .querySelector('polyline')?.getAttribute('points').split(' ').map((p) => p.split(',').map(Number)) ?? []);
+  .querySelector('.arrow:not(.alternative):not(.threat) polyline')?.getAttribute('points').split(' ').map((p) => p.split(',').map(Number)) ?? []);
 
 test('flèche en L pour un cavalier, droite pour le reste', async ({ page }) => {
   await open(page, { fen: FORK });
@@ -337,7 +338,7 @@ test('promotion : menu ouvert sur une autre case, rien n’y est encadré', asyn
   await fake(page, 'promote', '37', to === 'c8' ? '28' : '38', 'w');
   await page.waitForTimeout(900);
   await expect(page.locator('#chess-coach .choice')).toHaveCount(0);
-  await expect(page.locator('#chess-coach .arrow')).toBeVisible();
+  await expect(page.locator('#chess-coach .arrow:not(.alternative)')).toBeVisible();
 });
 
 test('position changée pendant le calcul : réponse périmée ignorée', async ({ page }) => {
@@ -635,6 +636,9 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
   await expect(ui(page, '#page .move')).toHaveText(['…', 'e5', 'Dh5', 'Cc6', 'Fc4', 'Cf6??', 'Dxf7#']);
   await expect(ui(page, '.chart .dot.gaffe')).toHaveCount(1);
   await expect(page.panel.getByRole('button', { name: 'Retour à la partie' })).toBeInViewport({ ratio: 1 });
+  // Précision des deux camps, et la gaffe comptée du bon côté.
+  await expect(ui(page, '.accuracy b')).toHaveText([/^\d+,\d$/, /^\d+,\d$/]);
+  await expect(ui(page, '.count.gaffe')).toHaveText(['1', '0']);
   await page.panel.screenshot({ path: path('../captures/bilan-ouverture.png') });
 
   await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
@@ -643,9 +647,9 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
   await expect(review(page)).toContainText('Puni par : Dxf7#');
   await expect(review(page)).toContainText(/Mieux : (g6|De7|Df6)/);
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10000 });
-  await expect(ui(page, '.mini path')).toHaveCount(32);
+  await expect(ui(page, '.mini > path')).toHaveCount(32);
   await expect(ui(page, '.mini .arrow')).toHaveCount(2);
-  await expect(ui(page, '.mini text')).toHaveCount(16);
+  await expect(ui(page, '.mini > text')).toHaveCount(16);
   await page.panel.screenshot({ path: path('../captures/bilan.png') });
   // Dans une fenêtre de 760 px, la raison du meilleur coup se lit sans défiler.
   const reason = ui(page, '#page .lines p').filter({ hasText: /^Mieux/ }).locator('+ p');
@@ -656,7 +660,7 @@ test('bilan : la pire erreur, le meilleur coup et la raison', async ({ page }) =
 
   // Un coup se choisit dans la liste, au clavier, ou sur la courbe.
   await ui(page, '#page .move').nth(3).click();
-  await expect(ui(page, '#page .title')).toHaveText('2… Cc6 : bon coup');
+  await expect(ui(page, '#page .title')).toHaveText(/2… Cc6 : (meilleur|excellent|bon) coup/);
   await page.panel.keyboard.press('ArrowRight');
   await expect(ui(page, '#page .title')).toContainText('3. Fc4');
   const chart = await ui(page, '.chart').boundingBox();
@@ -709,6 +713,10 @@ test('bilan d’une vraie partie : la raison du meilleur coup se lit sans défil
   await reviewButton(page).click();
   await expect(review(page)).toContainText('Ouverture : Défense Philidor', { timeout: 40_000 });
   await expect(ui(page, '#page .move')).toHaveCount(33);
+  // Morphy, l'adversaire ici, gagne par des sacrifices.
+  await expect(ui(page, '.count.brillant').first()).toHaveText('0');
+  await expect(ui(page, '.count.brillant').last()).toHaveText(/^[1-9]$/);
+  await page.panel.screenshot({ path: path('../captures/bilan-ensemble.png') });
   await page.panel.getByRole('button', { name: 'Faute suivante' }).click();
   await expect(review(page)).not.toContainText('Recherche de la raison', { timeout: 10_000 });
   await page.panel.screenshot({ path: path('../captures/bilan-long.png') });
@@ -953,6 +961,95 @@ test('raccourcis clavier du panneau', async ({ page }) => {
   await page.panel.keyboard.press('Escape');
   await expect(ui(page, '#settings')).toBeHidden();
   await expect(button(page)).toHaveText(LABELS[1]);
+});
+
+// --- Aides : cinq interrupteurs ---
+
+const aid = (page, name) => page.panel.getByRole('switch', { name });
+/** Départ et arrivée de chaque flèche d'une sorte, en cases vues à l'écran. */
+const arrowsOf = (page, kind) => page.evaluate((name) => [...document.querySelector('#chess-coach').shadowRoot
+  .querySelectorAll(`.arrow.${name}`)].map((group) => group.querySelector('polygon').getAttribute('points').split(' ')[0]), kind);
+
+test('les cinq interrupteurs : présents, et retenus après rechargement', async ({ page }) => {
+  await open(page, { fen: COMPLEX });
+  const names = [
+    'Barre d’évaluation', 'Flèches de menaces', 'Flèches de suggestions', 'Commentaires sur les coups', 'Ordinateur',
+  ];
+  await expect(ui(page, '#aids label')).toHaveText(names);
+  for (const name of names) await expect(aid(page, name)).toBeChecked({ checked: name.startsWith('Commentaires') });
+  for (const name of names) await aid(page, name).check();
+  await page.reload();
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  for (const name of names) await expect(aid(page, name)).toBeChecked();
+});
+
+test('trois coups : le meilleur en trait plein, deux autres en pointillés', async ({ page }) => {
+  await open(page, { fen: START });
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Autres bons coups : ', { timeout: 10000 });
+  await expect.poll(() => arrowsOf(page, 'alternative').then((list) => list.length)).toBe(2);
+  const [solid, dashed] = await page.evaluate(() => {
+    const root = document.querySelector('#chess-coach').shadowRoot;
+    const dashes = (selector) => [...root.querySelectorAll(`${selector} polyline`)].map((l) => l.hasAttribute('stroke-dasharray'));
+    return [dashes('.arrow:not(.alternative)'), dashes('.arrow.alternative')];
+  });
+  expect(solid).toEqual([false]);
+  expect(dashed).toEqual([true, true]);
+});
+
+test('trois coups : une gaffe n’est jamais proposée', async ({ page }) => {
+  // Seule la fourchette Ce7+ gagne : tout autre coup perd contre la dame.
+  await open(page, { fen: FORK });
+  await ask(page, 3);
+  await expect(hint(page)).toContainText('Aucun autre coup ne tient la comparaison.', { timeout: 10000 });
+  expect(await arrowsOf(page, 'alternative')).toEqual([]);
+});
+
+test('menaces : prise adverse en rouge, seulement à mon tour, et effacée si on la coupe', async ({ page }) => {
+  // La tour d8 attaque le cavalier d4, que rien ne défend.
+  await open(page, { fen: '3r2k1/8/8/8/3N4/8/P7/6K1 w - - 0 1' });
+  await expect(drawing(page)).toBeHidden();
+  await aid(page, 'Flèches de menaces').check();
+  // Pointe en d4 : quatrième colonne, cinquième rangée depuis le haut.
+  await expect.poll(() => arrowsOf(page, 'threat')).toEqual(['3.5,4.5']);
+  await fake(page, 'set', { fen: '3r2k1/8/8/8/8/5N2/P7/6K1 b - - 1 1' });
+  await expect.poll(() => arrowsOf(page, 'threat')).toEqual([]);
+  await fake(page, 'set', { fen: '6k1/8/8/8/3r4/5N2/P7/6K1 w - - 2 2' });
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await page.waitForTimeout(500);
+  expect(await arrowsOf(page, 'threat')).toEqual([]);
+  await fake(page, 'set', { fen: '3r2k1/8/8/8/3N4/8/P7/6K1 w - - 4 3' });
+  await expect.poll(() => arrowsOf(page, 'threat')).toHaveLength(1);
+  await aid(page, 'Flèches de menaces').uncheck();
+  await expect(drawing(page)).toBeHidden();
+});
+
+test('ordinateur : trois lignes de calcul, puis rien une fois coupé', async ({ page }) => {
+  await open(page, { fen: COMPLEX }, 7);
+  await aid(page, 'Ordinateur').check();
+  await expect(ui(page, '.variation')).toHaveCount(3, { timeout: 15000 });
+  await expect(ui(page, '#engine .head')).toContainText('profondeur 14');
+  await expect(ui(page, '.variation b').first()).toHaveText(/^[+−]?\d+,\d\d$/);
+  await aid(page, 'Flèches de menaces').check();
+  await aid(page, 'Flèches de suggestions').check();
+  await aid(page, 'Barre d’évaluation').check();
+  // Le premier calcul préfère dxe6 ; le second voit que Fxa6 est meilleur, et il passe devant.
+  await expect(hint(page)).toContainText('Coup conseillé : Fxa6');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path('../captures/fleches.png') });
+  await page.panel.screenshot({ path: path('../captures/aides.png') });
+  await aid(page, 'Ordinateur').uncheck();
+  await expect(ui(page, '#engine')).toBeHidden();
+});
+
+test('commentaire après un bon coup, sans donner de meilleur coup', async ({ page }) => {
+  await open(page, { fen: SCHOLAR[2], playingAs: 2, flipped: true });
+  await expect(status(page)).toHaveText('À toi de jouer.');
+  await fake(page, 'set', { fen: SCHOLAR[3] });
+  await expect(ui(page, '#comment')).toHaveText(/^2… Cc6 : (meilleur|excellent|bon) coup$/, { timeout: 10000 });
+  await expect(alert(page)).toBeHidden();
+  await aid(page, 'Commentaires sur les coups').uncheck();
+  await expect(ui(page, '#comment')).toBeHidden();
 });
 
 // --- Panneau latéral ---

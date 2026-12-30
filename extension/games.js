@@ -22,22 +22,84 @@
    * des coups du joueur. Un coup de l'ordinateur se lit entre deux jugements : le joueur avait
    * `after` chances avant lui, et `before` chances ensuite. Classe nulle : coup non jugé.
    */
-  function timeline({ side, played, verdicts }) {
+  function timeline({ side, played, verdicts, result = null }) {
     const byPly = new Map(verdicts.map((v) => [v.ply, v]));
-    return played.map(({ fen, move, san, theory }) => {
+    /** Chances du joueur une fois la partie finie par le coup joué à `ply`. */
+    const ending = (ply) => {
+      if (result?.ply !== ply + 1) return undefined;
+      return result.winner ? Number(result.winner === side) : 0.5;
+    };
+    return played.map(({ fen, move, san, theory, sacrifice = false }) => {
       const { ply, side: mover } = parseFen(fen);
       const mine = mover === side;
       const base = { ply, fen, move, san, mine, theory, side: mover, class: theory ? 'theorie' : null };
+      const rated = (entry, facts) => ({ ...entry, quality: qualityOf({ ...entry, sacrifice, ...facts }) });
       if (mine) {
         const verdict = byPly.get(ply) ?? null;
-        return { ...base, verdict, class: verdict?.class ?? base.class, chances: verdict?.chances ?? null };
+        const entry = { ...base, verdict, class: verdict?.class ?? base.class, chances: verdict?.chances ?? null };
+        return rated(entry, { theme: verdict?.theme, best: Boolean(verdict?.best) && verdict.best === verdict.played });
       }
-      const before = byPly.get(ply - 1)?.chances?.[1];
-      const after = byPly.get(ply + 1)?.chances?.[0];
-      if (theory || before === undefined || after === undefined) return { ...base, chances: null };
-      // Vu par l'ordinateur : ce que le joueur gagne, il le perd.
-      return { ...base, class: classOf(after - before), chances: [1 - before, 1 - after] };
+      const previous = byPly.get(ply - 1);
+      const before = previous?.chances?.[1];
+      const after = byPly.get(ply + 1)?.chances?.[0] ?? ending(ply);
+      if (theory || before === undefined || after === undefined) return rated({ ...base, chances: null });
+      // Vu par l'ordinateur : ce que le joueur gagne, il le perd. Son meilleur coup est la réponse
+      // que le moteur attendait en jugeant le coup du joueur.
+      const entry = { ...base, class: classOf(after - before), chances: [1 - before, 1 - after] };
+      return rated(entry, { best: previous.reply?.[0] === san });
     });
+  }
+
+  // --- Qualité fine, précision et comparaison des deux camps, pour le bilan ---
+
+  /** De la meilleure à la pire. */
+  const QUALITIES = [
+    'brillant', 'meilleur', 'excellent', 'bon', 'theorie', 'imprecision', 'erreur', 'manque', 'gaffe',
+  ];
+  /** Perte de chances sous laquelle un coup est excellent, sans être le meilleur du calcul. */
+  const EXCELLENT = 0.02;
+  const MISSED = ['gain-manque', 'mat-manque'];
+
+  /**
+   * Précise la classe d'un coup. `brillant` : une pièce sacrifiée, sans perdre l'avantage, dans un
+   * coup au moins excellent. `manque` : la faute est d'avoir laissé passer un gain ou un mat.
+   */
+  function qualityOf({ class: name, chances, best = false, sacrifice = false, theme = null }) {
+    if (FAULTS.includes(name)) return MISSED.includes(theme) ? 'manque' : name;
+    if (name !== 'bon') return name ?? null;
+    const loss = chances ? chances[0] - chances[1] : Infinity;
+    if (!best && loss >= EXCELLENT) return 'bon';
+    if (sacrifice && chances?.[1] >= 0.5) return 'brillant';
+    return best ? 'meilleur' : 'excellent';
+  }
+
+  /**
+   * Précision d'un coup, de 0 à 100, d'après les chances perdues. Courbe publiée par Lichess ;
+   * celle de chess.com est secrète, les deux nombres ne sont donc pas comparables au point près.
+   */
+  function accuracyOf([before, after]) {
+    const lost = 100 * Math.max(0, before - after);
+    return Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.04354 * lost) - 3.1669));
+  }
+
+  const mean = (list) => (list.length > 0 ? list.reduce((a, b) => a + b, 0) / list.length : null);
+
+  /** Pastille d'une phase, d'après la précision moyenne. */
+  const GRADES = [[92, 'meilleur'], [84, 'excellent'], [74, 'bon'], [62, 'imprecision'], [48, 'erreur'], [0, 'gaffe']];
+  const gradeOf = (accuracy) => GRADES.find(([least]) => accuracy >= least)[1];
+
+  /** Précision, nombre de coups par qualité et note de chaque phase, pour un camp de `timeline`. */
+  function report(moves, mine) {
+    const own = moves.filter((m) => m.mine === mine);
+    const scores = (list) => list.filter((m) => m.chances).map((m) => accuracyOf(m.chances));
+    const counts = Object.fromEntries(QUALITIES.map((q) => [q, own.filter((m) => m.quality === q).length]));
+    const phases = Object.fromEntries(['ouverture', 'milieu', 'finale'].map((phase) => {
+      const inside = own.filter((m) => phaseOf(m.fen) === phase);
+      const accuracy = mean(scores(inside));
+      if (accuracy !== null) return [phase, gradeOf(accuracy)];
+      return [phase, inside.some((m) => m.quality === 'theorie') ? 'theorie' : null];
+    }));
+    return { accuracy: mean(scores(own)), counts, phases };
   }
 
   /** Chances de gain du joueur, position par position : { ply, chance }. Les trous restent des trous. */
@@ -178,6 +240,6 @@
   }
 
   globalThis.ChessCoachGames = Object.freeze({
-    FAULTS, MARKS, classOf, timeline, curve, phaseOf, summarize, statistics, count, resultCode, toPgn,
+    FAULTS, MARKS, QUALITIES, classOf, qualityOf, accuracyOf, report, timeline, curve, phaseOf, summarize, statistics, count, resultCode, toPgn,
   });
 })();

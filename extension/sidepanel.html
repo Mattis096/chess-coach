@@ -49,9 +49,6 @@
         <input name="ahead" type="range" min="1" max="10" step="1" />
         <small id="effort"></small>
       </label>
-      <label><input name="alert" type="checkbox" /><span>Alerte gaffe et qualité des coups</span></label>
-      <label><input name="alwaysArrow" type="checkbox" /><span>Toujours afficher la flèche</span></label>
-      <label><input name="bar" type="checkbox" /><span>Barre d’évaluation</span></label>
       <label>
         <span>Notation</span>
         <select name="notation">
@@ -81,20 +78,39 @@
 
     <main id="game" hidden>
       <div id="bar" role="img" hidden><span></span><b></b></div>
-      <div id="alert" role="alert" hidden></div>
-      <p id="status" role="status"></p>
-      <div class="ask">
-        <button id="next" class="primary" type="button"></button>
-        <button id="stop" class="secondary" type="button" hidden>Arrêter</button>
-      </div>
-      <div id="progress" hidden><progress></progress><small></small></div>
-      <div id="hint" aria-live="polite"></div>
       <details id="opening" hidden>
         <summary></summary>
         <div></div>
       </details>
+      <section class="coach" aria-label="Coach">
+        <img src="icones/48.png" alt="" />
+        <div class="bubble">
+          <div id="comment" role="status" hidden></div>
+          <div id="alert" role="alert" hidden></div>
+          <p id="status" role="status"></p>
+          <div id="hint" aria-live="polite"></div>
+          <div id="progress" hidden><progress></progress><small></small></div>
+        </div>
+      </section>
+      <section id="engine" aria-label="Calcul de l’ordinateur" hidden></section>
+      <details id="aids">
+        <summary>Aides</summary>
+        <form>
+          <label><span>Barre d’évaluation</span><input name="bar" type="checkbox" role="switch" /></label>
+          <label><span>Flèches de menaces</span><input name="threats" type="checkbox" role="switch" /></label>
+          <label><span>Flèches de suggestions</span><input name="alwaysArrow" type="checkbox" role="switch" /></label>
+          <label><span>Commentaires sur les coups</span><input name="alert" type="checkbox" role="switch" /></label>
+          <label><span>Ordinateur</span><input name="engine" type="checkbox" role="switch" /></label>
+        </form>
+      </details>
       <section id="moves" aria-label="Coups joués" hidden></section>
-      <button id="review-button" class="secondary" type="button"></button>
+      <div class="actions">
+        <div class="ask">
+          <button id="next" class="primary" type="button"></button>
+          <button id="stop" class="secondary" type="button" hidden>Arrêter</button>
+        </div>
+        <button id="review-button" class="secondary" type="button"></button>
+      </div>
     </main>
 
     <main id="page" hidden></main>

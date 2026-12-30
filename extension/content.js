@@ -21,6 +21,17 @@
   const MAX_ANALYSE_MS = 30_000;
   /** Temps pour chercher les raisons d'un coup déjà trouvé. */
   const EXPLAIN_MS = 1200;
+  /** Autres coups proposés à côté du meilleur, et temps pour les chercher. */
+  const OTHERS = 2;
+  const OTHERS_MS = 2500;
+  /** Un autre coup qui coûte autant qu'une erreur n'est pas proposé (`Class::of`, judge.rs). */
+  const WORTHY = 0.15;
+  /** Avance, en chances de gain, à partir de laquelle un autre coup prend la place du meilleur. */
+  const BETTER = 0.02;
+  /** Au-delà, les flèches de menaces se gênent. Les plus graves viennent d'abord. */
+  const MAX_THREATS = 5;
+  /** Recherches qui préparent un conseil : périmées dès que la position change. */
+  const ADVICE = ['analyse', 'others', 'explain'];
   /** Profondeur, en demi-coups, à partir de laquelle un résultat provisoire vaut d'être montré. */
   const EARLY_DEPTH = 8;
   /** Durée pendant laquelle la flèche suit l'échiquier image par image après un changement. */
@@ -29,7 +40,8 @@
   const RESUME_MS = 24 * 3600 * 1000;
   const SAVE_MS = 300;
   const DEFAULTS = {
-    ahead: 8, alwaysArrow: false, alert: true, opening: false, bar: false, theme: 'auto', notation: 'fr',
+    ahead: 8, alwaysArrow: false, alert: true, opening: false, bar: false, threats: false, engine: false,
+    aids: true, theme: 'sombre', notation: 'fr', version: 2,
   };
   const THEMES = ['auto', 'clair', 'sombre'];
   const PIECES = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
@@ -117,7 +129,9 @@
       wanted: 0,
       /** Analyse de la position affichée, même si le joueur n'a encore rien demandé. */
       result: null,
-      /** Dessin en place : { shape, side, rect }. Nul : rien n'est dessiné. */
+      /** Prises et mats que l'adversaire menace : { move, kind }. Nul : pas encore demandé. */
+      threats: null,
+      /** Dessin en place : { shape, rect }. Nul : rien n'est dessiné. */
       drawn: null,
       frame: 0,
       trackUntil: 0,
@@ -354,12 +368,15 @@
     if (automatic && mine.myTurn) mine.wanted = Math.max(mine.wanted, MOVE);
     work();
     settle();
+    readThreats();
+    track();
   }
 
   /** Nouvelle position : tout conseil précédent est périmé. */
   function setPosition(position) {
-    if (['analyse', 'explain'].includes(session.job?.kind)) halt();
+    if (ADVICE.includes(session.job?.kind)) halt();
     session.current = position;
+    session.threats = null;
     resetAdvice();
     session.myTurn = position?.side === session.playingAs;
     session.opening = null;
@@ -368,6 +385,7 @@
       session.journal.clear();
       session.game = newGame();
       session.panel.setAlert(null);
+      session.panel.setComment(null);
       session.panel.setMoves([]);
       // Sans historique sûr, un nom d'ouverture serait deviné.
       session.panel.setOpening(null);
@@ -408,6 +426,20 @@
     }
     showButton();
     showProgress();
+    showEngine();
+  }
+
+  /** Calcul détaillé, si le joueur l'a activé : les coups, leur score et leur suite. */
+  function showEngine() {
+    const { current, result, myTurn, finished, panel } = session;
+    if (!settings.engine) return panel.setEngine(null);
+    if (!current || current.uncertain || finished === current.fen) return panel.setEngine({ lines: [], text: '' });
+    if (!myTurn) return panel.setEngine({ lines: [], text: 'Le calcul reprend à ton tour.' });
+    if (!result?.move) return panel.setEngine({ lines: [], text: 'Calcul en cours…' });
+    const lines = [result, ...(result.lines ?? [])].map(({ score, chance, line }) => ({
+      score: Texts.formatScore(score), good: chance >= 0.5, moves: line.slice(0, 8).join(' '),
+    }));
+    panel.setEngine({ depth: result.depth, lines, text: '' });
   }
 
   function showButton() {
@@ -505,13 +537,25 @@
     const { current, journal, playingAs, result } = mine;
     if (mine.requests.length > 0) return serve(mine.requests.shift());
     const advise = current && mine.myTurn && mine.finished !== current.fen && !result?.error;
-    const missing = !result || result.partial ? analyse : result.reasons ? null : explain;
+    const missing = nextStep(result);
     if (advise && waiting() && missing) return missing();
     const pending = settings.alert && playingAs ? journal.pending(playingAs) : [];
     const latest = pending.at(-1);
     if (latest && latest.to.ply >= journal.last() - 1) return judge(latest);
-    if (advise && !current.uncertain && missing) return missing();
+    if (advise && (!current.uncertain || mine.level >= MOVE) && missing) return missing();
     if (latest) judge(latest);
+  }
+
+  /** Ce qu'il manque encore au conseil : d'abord ce qui est attendu ou déjà visible. */
+  function nextStep(result) {
+    if (!result || result.partial) return analyse;
+    const { level, wanted } = session;
+    const needsReasons = waiting() && (wanted === IDEA || wanted === REASONS);
+    if (!result.reasons && needsReasons) return explain;
+    const visible = settings.engine || Math.max(level, wanted) >= MOVE;
+    if (!result.lines && visible) return others;
+    if (!result.reasons) return explain;
+    return result.lines ? null : others;
   }
 
   /** Recherche demandée par le bilan ou un exercice : elle passe devant tout le reste. */
@@ -552,6 +596,32 @@
     settle();
   }
 
+  /**
+   * Les autres coups possibles. Ce calcul profite du premier et voit parfois plus loin : si l'un
+   * d'eux se révèle nettement meilleur, il devient le conseil, sauf si le joueur a déjà reçu un
+   * indice qui parle de l'ancien sans montrer le coup, ou ses raisons.
+   */
+  async function others() {
+    const mine = session;
+    const { fen, ply } = mine.current;
+    const { result } = mine;
+    const reply = await run('others', {
+      type: 'others', fen, history: historyBefore(ply), move: result.move, count: OTHERS,
+      depth: result.depth, ms: OTHERS_MS,
+    });
+    if (!reply || reply.cancelled) return;
+    result.lines = reply.ok ? reply.lines : [];
+    const [first, ...rest] = result.lines;
+    const settled = mine.level === 0 || mine.level === MOVE;
+    if (first && settled && mine.wanted <= MOVE && first.chance - result.chance >= BETTER) {
+      const { wanted, stopped, ms } = result;
+      const lines = [result, ...rest].sort((a, b) => b.chance - a.chance);
+      mine.result = { ...first, wanted, stopped, ms: ms + first.ms, lines };
+    }
+    work();
+    settle();
+  }
+
   async function explain() {
     const mine = session;
     const { fen, ply } = mine.current;
@@ -560,7 +630,7 @@
       type: 'explain', fen, history: historyBefore(ply), move: result.move, ms: EXPLAIN_MS,
     });
     if (!reply || reply.cancelled) return;
-    if (reply.ok) Object.assign(result, { reasons: reply.reasons, alternative: reply.alternative, line: reply.line });
+    if (reply.ok) Object.assign(result, { reasons: reply.reasons, alternative: reply.alternative });
     else mine.result = { error: reply.error };
     work();
     settle();
@@ -580,7 +650,7 @@
 
   /** Le joueur se contente de ce qui est déjà calculé. */
   function stopSearch() {
-    if (['analyse', 'explain'].includes(session.job?.kind)) notify({ type: 'stop' });
+    if (ADVICE.includes(session.job?.kind)) notify({ type: 'stop' });
   }
 
   function nextHint() {
@@ -589,7 +659,7 @@
     if (result?.error) session.result = null;
     session.wanted = level + 1;
     // Le jugement d'un coup déjà joué attendra.
-    if (session.job?.kind === 'judge' && !available(session.wanted)) halt();
+    if (['judge', 'others'].includes(session.job?.kind) && !available(session.wanted)) halt();
     work();
     settle();
   }
@@ -638,7 +708,7 @@
 
   function showHint() {
     const { result, level, current, panel, opening } = session;
-    const { reasons, alternative } = result;
+    const { reasons } = result;
     const from = result.move.slice(0, 2);
     const piece = PIECES[current.board[squareIndex(from)]?.toLowerCase()];
     panel.setScore(Texts.formatScore(result.score));
@@ -648,6 +718,13 @@
     if (level >= MOVE) lines.push({ text: `Coup conseillé : ${result.san}`, strong: true });
     if (level >= MOVE && result.move[4]) {
       lines.push({ text: `Promotion : choisis ${PROMOTIONS[result.move[4]]}.`, strong: true });
+    }
+    if (level >= MOVE && result.lines?.length > 0) {
+      const names = worthy(result).map((l) => `${l.san} (${Texts.formatScore(l.score)})`);
+      lines.push({
+        minor: true,
+        text: names.length > 0 ? `Autres bons coups : ${names.join(', ')}` : 'Aucun autre coup ne tient la comparaison.',
+      });
     }
     if (level === REASONS) {
       for (const reason of reasons) lines.push({ text: reason.text });
@@ -661,15 +738,13 @@
         });
       }
       lines.push({ minor: true, text: `Suite prévue : ${result.line.slice(0, 6).join(' ')}` });
-      if (alternative) {
-        lines.push({
-          minor: true, text: `Deuxième choix : ${alternative.san} (${Texts.formatScore(alternative.score)})`,
-        });
-      }
     }
     lines.push({ minor: true, text: effort(result) });
     panel.setHint(lines);
   }
+
+  /** Autres coups assez bons pour être proposés. */
+  const worthy = ({ chance, lines }) => (lines ?? []).filter((l) => chance - l.chance < WORTHY);
 
   /** Un mat ou un coup forcé arrêtent aussi la recherche plus tôt, sans que rien ne manque. */
   function effort({ depth, wanted, ms, partial, stopped }) {
@@ -706,7 +781,10 @@
     if (fresh) session.sawStart = false;
     session.game.side = playingAs;
     // Coup repris ou nouvelle partie : l'alerte parlait d'un coup qui n'existe plus.
-    if (fresh && !journal.verdict(session.alertPly)) session.panel.setAlert(null);
+    if (fresh && !journal.verdict(session.alertPly)) {
+      session.panel.setAlert(null);
+      session.panel.setComment(null);
+    }
     if (fresh) saveSoon();
   }
 
@@ -838,11 +916,20 @@
     work();
   }
 
-  /** Prévient sans donner le meilleur coup : il reste au bilan, pour laisser chercher. */
+  /** Commente le coup, ou prévient s'il coûte cher, sans donner le meilleur : il reste au bilan, pour laisser chercher. */
   function showAlert(ply, verdict) {
     const serious = verdict.class === 'gaffe' || verdict.class === 'erreur';
-    if (!serious && !verdict.missedMate) return session.panel.setAlert(null);
     session.alertPly = ply;
+    if (!serious && !verdict.missedMate) {
+      const { fen } = session.journal.get(ply);
+      const sacrifice = session.opening?.played.find((p) => p.fen === fen)?.sacrifice;
+      const quality = Games.qualityOf({ ...verdict, sacrifice, best: Boolean(verdict.best) && verdict.best === verdict.played });
+      session.panel.setAlert(null);
+      return session.panel.setComment({
+        quality, text: `${moveNumber(ply)} ${verdict.playedSan} : ${Texts.QUALITY_NAMES[quality]}`,
+      });
+    }
+    session.panel.setComment(null);
     const move = `${moveNumber(ply)} ${verdict.playedSan}`;
     const lines = [];
     if (serious) lines.push(`Chances de gain : ${Texts.chances(verdict.chances)}.`);
@@ -911,7 +998,7 @@
    * n'est recalculé. Appelé à chaque signe de changement (défilement, taille, pièces, indice).
    */
   function track() {
-    if (!session || session.level < PIECE) return;
+    if (!session || !hasDrawing()) return;
     session.trackUntil = performance.now() + TRACK_MS;
     if (session.frame) return;
     let frames = 0;
@@ -919,7 +1006,7 @@
       if (!session) return;
       session.frame = 0;
       if (!allowed()) return deactivate();
-      if (!session.board?.isConnected || session.level < PIECE) return stopDrawing();
+      if (!session.board?.isConnected || !hasDrawing()) return stopDrawing();
       const last = performance.now() >= session.trackUntil;
       // Le sens est relu plusieurs fois par seconde : retourner l'échiquier peut être animé.
       if (last || frames++ % 6 === 0) redraw();
@@ -929,9 +1016,14 @@
     follow();
   }
 
-  /** Redessine la flèche si l'indice, le coup ou le sens de l'échiquier ont changé. */
+  const threatsShown = () => (settings.threats && session.myTurn ? session.threats ?? [] : []);
+
+  const hasDrawing = () => Boolean(session.current) && session.panel.isOpen()
+    && (session.level >= PIECE || threatsShown().length > 0);
+
+  /** Redessine si l'indice, les coups, les menaces ou le sens de l'échiquier ont changé. */
   function redraw() {
-    const { level, result, panel, drawn, current } = session;
+    const { panel, drawn, current } = session;
     const side = flipped(current.board);
     if (side === null) {
       // Sens inconnu : une flèche fausse serait pire que pas de flèche.
@@ -939,15 +1031,41 @@
       session.drawn = null;
       return;
     }
-    const draft = Boolean(result.partial);
-    const move = level >= MOVE ? result.move : result.move.slice(0, 2);
-    const choice = level >= MOVE ? promotionChoice(move, current, side) : null;
-    const shape = choice ? `choix ${choice.x} ${choice.y}` : `${move}${draft ? ' provisoire' : ''}`;
-    if (drawn?.shape === shape && drawn.side === side) return;
+    const marks = scene(side);
+    const shape = JSON.stringify(marks);
+    if (drawn?.shape === shape) return;
+    panel.draw(marks);
+    session.drawn = { shape, rect: null };
+  }
+
+  /** Tout ce qui se dessine sur l'échiquier, du dessous au dessus. Format : voir overlay.js. */
+  function scene(side) {
+    const { level, result, current } = session;
     const center = (name) => Position.squareCenter(squareIndex(name), 1, side);
-    if (choice) panel.frame(choice);
-    else panel.draw(center(move.slice(0, 2)), move.length > 2 ? center(move.slice(2, 4)) : null, { draft });
-    session.drawn = { shape, side, rect: null };
+    const ends = (move) => ({ from: center(move.slice(0, 2)), to: center(move.slice(2, 4)) });
+    const choice = level >= MOVE ? promotionChoice(result.move, current, side) : null;
+    // Menu de promotion ouvert : il couvre la colonne, seule la pièce à prendre compte.
+    if (choice) return [{ kind: 'choice', at: choice }];
+    const marks = threatsShown().map(({ move, kind }) => ({ kind: 'threat', ...ends(move), strong: kind !== 'echange' }));
+    if (level === PIECE) marks.push({ kind: 'ring', at: center(result.move.slice(0, 2)) });
+    if (level >= MOVE) {
+      for (const { move } of worthy(result)) marks.push({ kind: 'alternative', ...ends(move) });
+      marks.push({ kind: 'arrow', ...ends(result.move), draft: Boolean(result.partial) || !result.lines });
+    }
+    return marks;
+  }
+
+  /** Demande les menaces de la position, une seule fois, et seulement à ton tour. */
+  async function readThreats() {
+    const mine = session;
+    const { current, myTurn, threats, panel, playingAs, finished } = mine;
+    if (!settings.threats || !myTurn || threats || current.uncertain || !panel.isOpen() || finished === current.fen) return;
+    mine.threats = [];
+    const reply = await send({ type: 'threats', fen: current.fen, victim: playingAs });
+    if (!allowed()) return checkUrl();
+    if (session !== mine || mine.current !== current) return;
+    mine.threats = reply.ok ? reply.threats.slice(0, MAX_THREATS) : null;
+    track();
   }
 
   /**
@@ -989,6 +1107,11 @@
     return true;
   }
 
+  function redrawOrStop() {
+    if (hasDrawing()) track();
+    else stopDrawing();
+  }
+
   function stopDrawing() {
     cancelAnimationFrame(session.frame);
     session.frame = 0;
@@ -1004,11 +1127,16 @@
     if (!session?.current) return;
     if (changes.ahead) {
       // Le conseil affiché venait d'une autre profondeur.
-      if (['analyse', 'explain'].includes(session.job?.kind)) halt();
+      if (ADVICE.includes(session.job?.kind)) halt();
       resetAdvice();
       showTurn();
     }
-    if (changes.alert === false) session.panel.setAlert(null);
+    if (changes.alert === false) {
+      session.panel.setAlert(null);
+      session.panel.setComment(null);
+    }
+    if (changes.engine !== undefined) showEngine();
+    if (changes.threats === false) redrawOrStop();
     if (changes.alert) {
       // Rattrape le dernier coup, déjà jugé ou non.
       const [latest] = session.journal.verdicts(session.playingAs).slice(-1);
@@ -1023,12 +1151,16 @@
   function cleanSettings(raw) {
     if (!raw || typeof raw !== 'object') return;
     if (Number.isInteger(raw.ahead) && raw.ahead >= 1 && raw.ahead <= 10) settings.ahead = raw.ahead;
-    if (THEMES.includes(raw.theme)) settings.theme = raw.theme;
+    // Avant la version 2, « auto » était le réglage de départ, pas un choix.
+    if (THEMES.includes(raw.theme) && (raw.version === 2 || raw.theme !== 'auto')) settings.theme = raw.theme;
     if (globalThis.ChessCoachNotation.STYLES.includes(raw.notation)) settings.notation = raw.notation;
     settings.alwaysArrow = raw.alwaysArrow === true;
     settings.alert = raw.alert !== false;
     settings.opening = raw.opening === true;
     settings.bar = raw.bar === true;
+    settings.threats = raw.threats === true;
+    settings.engine = raw.engine === true;
+    settings.aids = raw.aids !== false;
   }
 
   // --- Démarrage ---

@@ -12,6 +12,7 @@ pub mod position;
 pub mod san;
 pub mod search;
 pub mod see;
+pub mod threats;
 pub mod tt;
 pub mod types;
 mod zobrist;
