@@ -182,19 +182,45 @@ def classify(board, before, move, after, ply):
     return kind, phase, best - played
 
 
+def in_check(cells, white):
+    """Le roi de ce camp est-il attaqué ?"""
+    grid = {(ord(s[0]) - 97, int(s[1]) - 1): p for s, p in cells.items()}
+    x, y = next(s for s, p in grid.items() if p == ("K" if white else "k"))
+    enemy = lambda p, kinds: p is not None and p.isupper() != white and p.lower() in kinds
+    if any(enemy(grid.get((x + a, y + b)), "n") for a in (-2, -1, 1, 2) for b in (-2, -1, 1, 2) if abs(a) != abs(b)):
+        return True
+    if any(enemy(grid.get((x + a, y + (1 if white else -1))), "p") for a in (-1, 1)):
+        return True
+    for a, b in [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]:
+        u, v = x + a, y + b
+        while 0 <= u < 8 and 0 <= v < 8:
+            if (u, v) in grid:
+                if enemy(grid[u, v], "qb" if a and b else "qr"):
+                    return True
+                break
+            u, v = u + a, v + b
+    return False
+
+
 def king_attacked(board, line):
-    """Au moins trois pièces adverses, dont la dame, arrivent près de notre roi dans la variante."""
+    """Dame adverse présente, et dans la variante : deux échecs, ou deux pièces dont la dame près du roi."""
     b = Board.__new__(Board)
     b.white, b.cells = board.white, dict(board.cells)
-    us, near = board.white, set()
+    us, near, checks = board.white, {}, 0
+    if ("q" if us else "Q") not in b.cells.values():
+        return False
     for i, move in enumerate(line[:12]):
         piece = b.cells[move[:2]]
         b.play(move)
+        if i % 2 == 0:
+            continue
+        checks += in_check(b.cells, us)
         king = next(s for s, p in b.cells.items() if p == ("K" if us else "k"))
         distance = max(abs(ord(king[0]) - ord(move[2])), abs(int(king[1]) - int(move[3])))
-        if i % 2 and distance <= 2 and piece not in "PpKk":
-            near.add(piece.lower())
-    return "q" in near and len(near) >= 2
+        near.pop(move[:2], None)
+        if distance <= 2 and piece not in "PpKk":
+            near[move[2:4]] = piece.lower()
+    return checks >= 2 or (len(near) >= 2 and "q" in near.values())
 
 
 def review(engine, game, nodes):
@@ -221,7 +247,7 @@ def review(engine, game, nodes):
                         faults.append({"coup": (offset + i) // 2 + 1, "joue": move, "mieux": before["pv"][0],
                                        "avant": before["score"], "apres": -after["score"], "perdu": round(loss, 3),
                                        "genre": kind, "phase": phase, "materiel": material,
-                                       "variante": after["pv"][:8], "fen": game["fen"], "coups": moves[:i]})
+                                       "variante": after["pv"][:12], "fen": game["fen"], "coups": moves[:i]})
         board.play(move)
     return faults, checked
 

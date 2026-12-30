@@ -31,7 +31,18 @@ est accepté au SPRT contre `h2` : +94,88 ± 31,39 Elo sur 364 parties, 0 perte 
 `h2pc-*`, `h2pcb-*` et `h3pc-*` sont restés sur l'autre PC et n'ont pas servi.
 
 **Stockfish comme professeur** : l'essai sur 6,5 M de positions est concluant à données égales, voir
-`README.md`. Noter beaucoup plus de positions attend l'accord du joueur.
+`README.md`. Vitesse mesurée à 1 000 nœuds : 1 981 positions/s sur le PC, environ 2 100 sur le homelab.
+
+**En cours sur le homelab** depuis le 30 décembre à 14 h, dans `~/chess-coach-essai`, PC éteint ou non :
+
+1. `noter.sh` : 37,4 M de positions de `h3b-*` (une sur trois) notées par Stockfish, fin prévue vers 19 h.
+   Pause à 70 °C, arrêt à 22 h ; le relancer reprend où il en était.
+2. `suite.sh` : entraîne `sf1` sur ces positions et celles de l'essai, puis SPRT contre `h3`. Arrêt à 22 h.
+
+```bash
+ssh homelab 'cd chess-coach-essai; tail -2 noter.log; tail -5 suite.log; tail -1 outils/sprt/resultats.tsv'
+ssh homelab 'cd chess-coach-essai; ./arreter-suite.sh; ./arreter-noter.sh'   # tout arrêter
+```
 
 Graines déjà prises : 400 à 1000, de cent en cent.
 
@@ -50,9 +61,9 @@ Ensuite `npm run build`, `npm test`, puis `npm run windows` et le chargement dan
 
 ## Suite, dans l'ordre
 
-1. Finir la mesure de notre niveau contre Stockfish bridé et le classement de nos fautes
-   (`outils/stockfish.py`).
-2. Avec l'accord du joueur, faire noter plus de positions par Stockfish, entraîner, puis passer le SPRT.
+1. Lire le résultat de `sf1` contre `h3`. Accepté : le récupérer (`donnees/sf1.nnue`) et l'adopter.
+2. Avec l'accord du joueur, faire noter le reste des positions (environ 107 M), entraîner, puis SPRT.
+   Point faible à viser : le jugement en milieu de partie, voir « Notre niveau » dans `README.md`.
 3. Passer `docs/verifications.md` en revue sur le vrai chess.com.
 
 Un réseau accepté : le copier dans `engine/reseaux/reseau.nnue`, reconstruire natif et WASM, relancer tous

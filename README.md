@@ -252,6 +252,35 @@ outils/sprt.py --reseau g2.nnue --contre engine/reseaux/reseau.nnue
 Change de graine à chaque génération, sinon les mêmes parties reviennent. Un réseau ne remplace le
 précédent qu'une fois accepté au SPRT.
 
+### Notre niveau et nos faiblesses
+
+`h3` contre Stockfish 19 bridé (`UCI_Elo`), 10 s + 0,1 s, le 30 décembre 2026. Ce réglage est étalonné à
+120 s + 1 s : il sert à comparer nos réseaux entre eux, pas à donner un Elo.
+
+| Réglage | Points marqués | Parties |
+|---|---|---|
+| 3000 | 56,2 % ± 11,9 | 48 |
+| 3100 | 49,0 % ± 5,7 | 240 |
+| 3190, son maximum | 33,3 % ± 13,1 | 36 |
+
+Les 96 défaites contre 3100, relues par Stockfish à pleine force, contiennent 97 fautes confirmées
+(15 points de chances de gain ou plus), dont 38 gaffes (25 ou plus) :
+
+| Genre | Fautes | Gaffes |
+|---|---|---|
+| Position (tout ce qui n'entre pas ailleurs) | 60 | 22 |
+| Tactique | 19 | 10 |
+| Sécurité du roi | 10 | 3 |
+| Ouverture | 4 | 0 |
+| Finale | 4 | 3 |
+
+87 fautes tombent en milieu de partie, et 33 défaites n'ont aucune faute nette.
+
+```bash
+outils/stockfish.py match --elo 3100 --parties 240
+outils/stockfish.py fautes outils/sprt/sf-3100.pgn
+```
+
 ### Générer sur le homelab
 
 Le binaire doit viser son processeur (i3-8100T), pas celui du PC :
